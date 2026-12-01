@@ -94,6 +94,11 @@ main{padding:24px 28px 60px;min-width:0;max-width:1320px}
 .ptag{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--pc) 12%,#fff);color:var(--pc)}
 .tlbtn{border:2px solid var(--tc);color:var(--tc);background:color-mix(in srgb,var(--tc) 8%,#fff);border-radius:10px;padding:10px 16px;font-weight:700}
 .tlbtn:hover{background:color-mix(in srgb,var(--tc) 16%,#fff)}
+.prof{border-left:4px solid var(--o)}
+.ptrait{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:600}
+.ptrait.on{background:var(--o-bg);border-color:var(--o);color:var(--o)}
+.prof-c .ptrait{padding:2px 9px;font-size:12px;margin-left:6px}
+.ptag-mini{font:600 10.5px var(--sans);background:var(--o-bg);color:var(--o);padding:1px 7px;border-radius:999px;vertical-align:middle;margin-left:4px}
 .hsel{border:1px solid var(--line);background:var(--field);border-radius:8px;padding:6px 8px;font:500 13px var(--sans);color:var(--ink);max-width:180px}
 .adv-h{display:flex;align-items:flex-start;gap:10px}
 .adv-h h3{font-size:17px}
@@ -460,6 +465,51 @@ function normManual(c) {
   c.result = c.compliance.result === 'Fail' ? 'Auto-Fail' : c.scored ? 'Pass' : '';
   return c;
 }
+const DBP = DB.replace(/grow_coaching$/, 'grow_profiles');
+let PROFILES = {};
+const TRAITS = ['Welcomes QA feedback', 'Strong self-reflector', 'Can get defensive', 'Rarely brings a goal', 'Drives the conversation', 'Quiet, needs drawing out', 'Prefers direct feedback', 'Needs confidence building', 'Likes examples and data', 'Responds well to structure'];
+const pKey = n => String(n).replace(/[.#$/\[\]]/g, '_');
+async function loadProfiles() {
+  try { PROFILES = (await (await fetch(DBP + '.json', { cache: 'no-store' })).json()) || {}; } catch (e) { }
+  render();
+}
+function profileOf(name) { return PROFILES[pKey(name)] || {}; }
+function profileText(name) {
+  const p = profileOf(name), tr = (p.traits || []).filter(Boolean);
+  if (!tr.length && !(p.notes || '').trim()) return 'ADVISER COACHING PROFILE: none recorded.';
+  return 'ADVISER COACHING PROFILE (private notes from team leaders about how ' + first(name) + ' responds to coaching; use them to shape tone, pacing and approach, for example lead with strengths and curiosity for someone who can get defensive, include goal-setting help for someone who rarely brings a goal, give space and follow the lead of someone who drives the conversation. Never quote, mention or hint at this profile in anything written to the adviser): Traits: ' + (tr.join(', ') || 'none') + '. Notes: ' + ((p.notes || '').trim() || 'none') + '.';
+}
+const profTimers = {};
+function saveProfile(name, field, value) {
+  const k = pKey(name);
+  PROFILES[k] = PROFILES[k] || {};
+  PROFILES[k][field] = value;
+  PROFILES[k].updatedBy = TL || '';
+  PROFILES[k].updatedAt = Date.now();
+  saveState('Saving…');
+  clearTimeout(profTimers[k + field]);
+  profTimers[k + field] = setTimeout(async () => {
+    try {
+      for (const fld of [field, 'updatedBy', 'updatedAt']) {
+        const r = await fetch(DBP + '/' + k + '/' + fld + '.json', { method: 'PUT', body: JSON.stringify(PROFILES[k][fld]) });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+      }
+      saveState('All changes saved');
+    } catch (e) { saveState('Not saved'); toast('Could not save profile: ' + (e.message || e), true); }
+  }, 600);
+}
+function profileCard(name, compact) {
+  const p = profileOf(name), tr = p.traits || [];
+  if (compact) {
+    if (!tr.length && !(p.notes || '').trim()) return '<div class="callout" style="margin-bottom:14px">No coaching profile for ' + esc(first(name)) + ' yet. <a href="#/adviser/' + encodeURIComponent(name) + '">Add one</a> so the AI can match its tone to them.</div>';
+    return '<div class="card prof prof-c" style="margin-bottom:14px"><div class="row"><b>Coaching profile</b>' + tr.map(t => '<span class="ptrait on">' + esc(t) + '</span>').join('') + '<span style="flex:1"></span><a href="#/adviser/' + encodeURIComponent(name) + '" style="font-size:13px">Edit</a></div>' + ((p.notes || '').trim() ? '<div style="font-size:13.5px;margin-top:6px;white-space:pre-wrap">' + esc(p.notes) + '</div>' : '') + '</div>';
+  }
+  let h = '<div class="card prof" style="margin-bottom:14px"><div class="row"><h2 style="margin:0">Coaching profile</h2><span style="flex:1"></span><span class="save">' + (p.updatedAt ? 'Updated by ' + esc(p.updatedBy || 'a team leader') + ', ' + fmtDate(iso(new Date(p.updatedAt))) : 'Shared with all team leaders') + '</span></div>';
+  h += '<p class="sub" style="margin:6px 0 10px">How ' + esc(first(name)) + ' responds to QA and coaching. The AI uses this to set the tone of the insights, questions, goal and recap email, and never mentions it to ' + esc(first(name)) + '.</p>';
+  h += '<div class="row" style="gap:6px">' + TRAITS.map(t => '<button class="ptrait' + (tr.includes(t) ? ' on' : '') + '" data-act="trait" data-adviser="' + esc(name) + '" data-t="' + esc(t) + '">' + esc(t) + '</button>').join('') + '</div>';
+  h += '<label class="f">Comments</label><textarea class="in" rows="3" data-profile="' + esc(name) + '" placeholder="For example: goes quiet if you open with the development area, so start with a win. Loves a challenge and a clear target.">' + esc(p.notes || '') + '</textarea></div>';
+  return h;
+}
 async function loadManual() {
   try {
     const r = await fetch(DBQ + '.json', { cache: 'no-store' });
@@ -646,6 +696,7 @@ function growPrompt(s) {
     'QA EVIDENCE',
     s.qaBrief || 'None',
     '',
+    profileText(s.adviser),
     'EARLIER COACHING',
     prevText(s),
     '',
@@ -699,6 +750,7 @@ function outcomePrompt(s) {
     'KEY TAKE-AWAY (agreed by ' + tl() + '): ' + (n.takeaway || 'none, write it from the session notes'),
     'ACTIONS (agreed by ' + tl() + '): ' + (n.actions || 'none, write them from the Will notes and commitments'),
     '',
+    profileText(s.adviser),
     'EARLIER COACHING',
     prevText(s),
     '',
@@ -765,7 +817,8 @@ function questionsPrompt(s) {
     '',
     'MAIN COACHING FOCUS: ' + (pl.focus || 'not set'),
     'QA GROUP FEEDBACK: ' + GROUPS.map(g => { const x = (pl.groups || {})[g.key] || {}; return x.develop ? g.label + ': ' + x.develop : ''; }).filter(Boolean).join(' | '),
-    "GREG'S NOTES: " + [p.observations, p.goal, p.questions].filter(Boolean).join(' | '),
+    'TEAM LEADER NOTES: ' + [p.observations, p.goal, p.questions].filter(Boolean).join(' | '),
+    profileText(s.adviser),
     '',
     'COACHING ITEMS',
     (pl.items || []).map((i, n) => (n + 1) + '. ' + i.title + ': ' + i.detail).join('\n'),
@@ -1127,7 +1180,8 @@ function vAdvisers() {
       const ss = sessionsFor(a.name), last = ss[0];
       const ov = st.overall, r = ratingPct(ov);
       h += '<div class="card adv" style="--pc:' + pCol(pt) + '" data-act="go" data-href="#/adviser/' + encodeURIComponent(a.name) + '">';
-      h += '<div class="adv-h"><div><h3>' + esc(a.name) + '</h3><div class="meta">' + (calls.length ? calls.length + ' QA calls, latest ' + cdl(calls[0]) : a.partner === 'MBS' ? 'QA entered manually, none yet' : QA ? 'No QA calls on the dashboard' : '') + '</div></div>';
+      const hasProf = (profileOf(a.name).traits || []).length || (profileOf(a.name).notes || '').trim();
+      h += '<div class="adv-h"><div><h3>' + esc(a.name) + (hasProf ? ' <span class="ptag-mini" title="Has a coaching profile">Profile</span>' : '') + '</h3><div class="meta">' + (calls.length ? calls.length + ' QA calls, latest ' + cdl(calls[0]) : a.partner === 'MBS' ? 'QA entered manually, none yet' : QA ? 'No QA calls on the dashboard' : '') + '</div></div>';
       h += '<div class="score ' + r.cls + '"><b style="color:var(--bc)">' + (isNum(ov) ? Math.round(ov) + '%' : '–') + '</b><span>' + (lm ? monthLabel(lm) + ', ' + last5.length + ' call' + (last5.length === 1 ? '' : 's') : 'no calls') + '</span></div></div>';
       if (calls.length) h += '<div class="mini">' + secBars(st) + '</div>';
       h += '<div class="adv-f">';
@@ -1179,6 +1233,7 @@ function vAdviser(name) {
   h += '<div class="ph"><div><h1>' + esc(name) + '</h1><p>' + all.length + ' QA calls' + (all.some(c => c.manual) ? ' (' + all.filter(c => c.manual).length + ' entered manually, ' + all.filter(c => c.manual && !c.scored).length + ' to score)' : ' from the QA dashboard') + '. ' + ss.length + ' coaching session' + (ss.length === 1 ? '' : 's') + ' recorded.</p></div><div class="sp"></div>';
   h += '<div class="seg">' + months.slice(0, 6).map(m => [m, monthLabel(m)]).concat([['all', 'All months']]).map(w => '<button data-act="win" data-win="' + w[0] + '" class="' + (win === w[0] ? 'on' : '') + '">' + w[1] + '</button>').join('') + '</div>';
   h += '<button class="ghost" data-act="go" data-href="#/qa/' + encodeURIComponent(name) + '/new">+ Add QA call</button><button class="btn green" data-act="new-session" data-adviser="' + esc(name) + '">Start coaching session</button></div>';
+  h += profileCard(name);
   h += loadingNote();
   h += '<div class="tiles"><div class="tile"><span>Calls in view</span><b>' + calls.length + '</b></div><div class="tile ' + ratingPct(st.overall).cls + '" title="As on the QA dashboard, an auto-fail counts as 0%"><span>Average score' + (st.fails && isNum(st.raw) ? ' (' + Math.round(st.raw) + '% before auto-fails)' : '') + '</span><b style="color:var(--bc)">' + (isNum(st.overall) ? Math.round(st.overall) + '%' : '–') + '</b></div><div class="tile"><span>Compliance fails</span><b style="color:' + (st.fails ? 'var(--dnm)' : 'inherit') + '">' + st.fails + '</b></div><div class="tile"><span>Last coached</span><b style="font-size:18px">' + (ss.find(x => x.complete) ? smLabel(ss.find(x => x.complete)) : 'Not yet') + '</b></div></div>';
   h += '<div class="split"><div class="card"><h2>Sections</h2><p class="sub">Average across the calls in view, on the 1 to 5 scale</p>';
@@ -1362,7 +1417,7 @@ function vPrep(s) {
   const all = callsFor(s.adviser), sel = new Set(s.callIds || []);
   const picked = all.filter(c => sel.has(c.interactionId)), st = stats(picked), weak = weakest(st, 3);
   const p = s.prep || {};
-  let h = loadingNote() + '<div class="split"><div class="card"><h2>QA calls to cover</h2><p class="sub">Tick the evaluations this session should draw on</p>';
+  let h = profileCard(s.adviser, true) + loadingNote() + '<div class="split"><div class="card"><h2>QA calls to cover</h2><p class="sub">Tick the evaluations this session should draw on</p>';
   h += '<div class="row">' + monthsOf(all).map(m => '<button class="ghost' + (isMonthSel(all, sel, m) ? ' msel' : '') + '" data-act="preset" data-preset="m:' + m + '">' + monthLabel(m) + ' <span class="mono" style="color:var(--muted)">' + all.filter(c => String(c.interactionDate).startsWith(m)).length + '</span></button>').join('') + '<button class="ghost" data-act="preset" data-preset="fails">Compliance fails</button><button class="ghost" data-act="preset" data-preset="none">Clear</button><span style="margin-left:auto;font-size:13px;color:var(--muted)">' + sel.size + ' ticked</span></div>';
   h += '<div class="pick-list">' + (all.length ? all.map(c => '<label class="pick"><input type="checkbox" data-call="' + esc(c.interactionId) + '"' + (sel.has(c.interactionId) ? ' checked' : '') + '><span class="mono">' + esc(cdl(c)) + '</span><span class="mono ' + ratingPct(c.overallScore).cls + '" style="color:var(--bc);font-weight:600">' + (isNum(c.overallScore) ? c.overallScore + '%' : '–') + '</span><span class="res">' + resultPill(c) + '</span>' + (c.manual && !c.scored ? '<a class="foc" href="#/qa/' + encodeURIComponent(c.advisor) + '/' + c.id + '">Score this call</a>' : '<span class="foc" title="' + esc(toText(c.primaryCoachingFocus)) + '">' + esc(clip(c.primaryCoachingFocus, 120)) + '</span>') + '</label>').join('') : '<div class="empty">' + (QA ? 'No QA calls for ' + esc(first(s.adviser)) + ' on the dashboard. Work from your notes.' : 'QA data not loaded.') + '</div>') + '</div></div>';
   h += '<div class="grid"><div class="card"><h2>Snapshot of ticked calls</h2>';
@@ -1457,7 +1512,7 @@ function vPlan(s) {
 }
 function vNotes(s) {
   const pl = s.plan || {}, n = s.notes || {};
-  let h = '';
+  let h = profileCard(s.adviser, true);
   if (!s.plan) h += '<div class="callout">No QA insights yet. You can still take notes, or <button class="link" data-act="build">build the insights first</button>.</div>';
   else {
     const fi = (pl.items || [])[0] || {};
@@ -1531,6 +1586,11 @@ document.addEventListener('click', e => {
   if (act === 'go') { location.hash = t.dataset.href; return; }
   if (act === 'home') { e.preventDefault(); if (location.hash !== '#/advisers') location.hash = '#/advisers'; else render(); window.scrollTo(0, 0); return; }
   if (act === 'partner') { PARTNER = t.dataset.p; ls('grow-partner', PARTNER); render(); window.scrollTo(0, 0); return; }
+  if (act === 'trait') {
+    const name = t.dataset.adviser, tr = (profileOf(name).traits || []).slice(), x = t.dataset.t, i = tr.indexOf(x);
+    if (i >= 0) tr.splice(i, 1); else tr.push(x);
+    saveProfile(name, 'traits', tr); render(); return;
+  }
   if (act === 'pick-tl') { TL = t.dataset.tl; ls('grow-tl', TL); render(); return; }
   if (act === 'scope') { sessScope = t.dataset.scope; ls('grow-scope', sessScope); render(); return; }
   if (act === 'fresh') { freshReload(); return; }
@@ -1580,6 +1640,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('input', e => {
+  if (e.target.dataset && e.target.dataset.profile) { saveProfile(e.target.dataset.profile, 'notes', e.target.value); fitBox(e.target); return; }
   const el = e.target, p = el.dataset && el.dataset.bind;
   if (!p) return;
   const s = curSession(); if (!s) return;
@@ -1637,6 +1698,7 @@ if (!location.hash) location.hash = ls('grow-last') || '#/advisers';
 render();
 loadSessions();
 loadManual().then(() => { manualLoaded = true; buildAdvisers(); render(); });
+loadProfiles();
 loadQA();
 </script>
 </body>

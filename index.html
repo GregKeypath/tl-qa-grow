@@ -112,6 +112,20 @@ main{padding:24px 28px 60px;min-width:0;max-width:1320px}
 .pgrid span{display:block;font-size:11.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
 .pgrid b{font-size:13.5px}
 .dl{font:600 11.5px var(--sans);margin-left:6px;white-space:nowrap}
+.look{border-left:4px solid var(--w)}
+.look-g{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px;margin-top:10px}
+.lbrow{padding:8px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center}
+.lbrow .in{grid-column:1/-1;font-size:13px;padding:6px 10px}
+.lbt{font-size:13.5px}
+.lbb{display:flex;gap:4px}
+.lbs,.lbq{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer}
+.lbs.done.on{background:var(--exc-bg);border-color:var(--exc);color:var(--exc)}
+.lbs.partly.on{background:var(--meets-bg);border-color:var(--meets);color:var(--meets)}
+.lbs.not.on{background:var(--dnm-bg);border-color:var(--dnm);color:var(--dnm)}
+.lbq{padding:2px 8px;font-size:11.5px}.lbq.on{background:var(--w-bg);border-color:var(--w);color:var(--w)}
+.evrow{display:grid;grid-template-columns:minmax(0,1fr) 58px 58px 64px;gap:6px;font-size:13px;padding:5px 0;border-bottom:1px solid var(--line);align-items:center}
+.evrow b{text-align:right;font-weight:600}.evh2{font-size:11.5px;color:var(--muted);font-weight:600}.evh2 span:nth-child(2),.evh2 span:nth-child(3){text-align:right}
+@media(max-width:820px){.look-g{grid-template-columns:1fr}}
 .dl.up{color:var(--exc,#1f9461)}.dl.dn{color:var(--dnm,#c0392b)}.dl.eq{color:var(--muted)}
 .ptag-mini{font:600 10.5px var(--sans);background:var(--o-bg);color:var(--o);padding:1px 7px;border-radius:999px;vertical-align:middle;margin-left:4px}
 .hsel{border:1px solid var(--line);background:var(--field);border-radius:8px;padding:6px 8px;font:500 13px var(--sans);color:var(--ink);max-width:180px}
@@ -733,7 +747,62 @@ function prevText(s) {
   const p = prevSession(s);
   if (!p) return 'No earlier coaching session recorded.';
   const h = (p.outcome && p.outcome.hibob) || {};
-  return 'Previous session ' + smLabel(p) + '. Goal: ' + (h.title || 'n/a') + '. Key results: ' + (h.keyResults || []).map(krNorm).map(k => k.goal).join(' | ') + '. Adviser commitments: ' + ((p.notes && p.notes.commitments) || 'n/a') + '.';
+  return 'Previous session ' + smLabel(p) + '. Goal: ' + (h.title || 'n/a') + '. Key results: ' + (h.keyResults || []).map(krNorm).map(k => k.goal).join(' | ') + '. Adviser commitments: ' + ((p.notes && p.notes.commitments) || 'n/a') + '.' + (lookText(s) ? '\n' + lookText(s) : '');
+}
+const LB = [['done', 'Done'], ['partly', 'Partly'], ['not', 'Not yet']];
+const LB_TXT = { done: 'done', partly: 'partly done', not: 'not yet' };
+function lastItems(p) {
+  if (!p) return [];
+  const h = (p.outcome && p.outcome.hibob) || {}, n = p.notes || {};
+  let it = (h.keyResults || []).map(krNorm).map(k => k.goal).filter(Boolean);
+  if (!it.length) it = String(n.actions || n.commitments || '').split('\n').map(x => x.replace(/^\s*[•\-*]\s*/, '').trim()).filter(Boolean);
+  return it.slice(0, 5);
+}
+function lastQs(s, p) {
+  const lb = s.lookback || {};
+  if (typeof lb.qs === 'string') return lb.qs.split(',').filter(k => QK.includes(k));
+  if (p.plan && Array.isArray(p.plan.qkeys) && p.plan.qkeys.length) return p.plan.qkeys.filter(k => QK.includes(k));
+  return weakest(stats((p.callIds || []).map(callById).filter(Boolean)), 2);
+}
+function lookEvidence(s, p) {
+  const bc = (p.callIds || []).map(callById).filter(Boolean), nc = (s.callIds || []).map(callById).filter(Boolean);
+  return { bc, nc, b: stats(bc), n: stats(nc), qs: lastQs(s, p) };
+}
+function lookText(s) {
+  const p = prevSession(s);
+  if (!p) return '';
+  const lb = s.lookback || {}, its = lastItems(p), L = [];
+  its.forEach((t, i) => { const v = lb['k' + i] || {}; L.push('- ' + t.replace(/[.\s]+$/, '') + ': ' + (LB_TXT[v.status] || 'not checked yet') + (v.note ? ' (' + v.note + ')' : '')); });
+  const ev = lookEvidence(s, p), f = v => isNum(v) ? v.toFixed(1) : 'n/a';
+  let q = '';
+  if (ev.bc.length && ev.nc.length && ev.qs.length) q = 'QA on the questions linked to the last goal, last session calls compared with this session calls: ' + ev.qs.map(k => k.toUpperCase() + ' ' + QTEXT[k] + ' ' + f(ev.b.q[k]) + ' then ' + f(ev.n.q[k])).join('; ') + '. Average overall ' + (isNum(ev.b.overall) ? Math.round(ev.b.overall) + '%' : 'n/a') + ' then ' + (isNum(ev.n.overall) ? Math.round(ev.n.overall) + '%' : 'n/a') + '.';
+  return 'CHECK-IN ON THE LAST SESSION (what the adviser committed to and how it has gone, as marked by the team leader):\n' + (L.join('\n') || 'No key results or actions recorded.') + (q ? '\n' + q : '');
+}
+function lookbackCard(s) {
+  const p = prevSession(s);
+  if (!p) return '';
+  const h = (p.outcome && p.outcome.hibob) || {}, n = p.notes || {}, lb = s.lookback || {}, its = lastItems(p), nm = esc(first(s.adviser));
+  let x = '<div class="card look" style="margin-bottom:14px"><div class="row"><h2 style="margin:0">Last time: ' + esc(smLabel(p)) + ' session</h2><span style="flex:1"></span><a href="#/session/' + p.id + '/outcome" style="font-size:13px">Open last session</a></div>';
+  if (h.title) x += '<p style="margin:8px 0 2px;font-weight:600;font-size:15px">' + esc(h.title) + '</p>';
+  if (n.takeaway) x += '<p class="sub" style="margin:0 0 4px">Key take-away: ' + esc(n.takeaway) + '</p>';
+  x += '<div class="look-g"><div><div class="krl">How has ' + nm + ' gone with each one?</div>';
+  x += its.length ? its.map((t, i) => { const v = lb['k' + i] || {}; return '<div class="lbrow"><div class="lbt">' + esc(t) + '</div><div class="lbb">' + LB.map(([k, l]) => '<button class="lbs ' + k + (v.status === k ? ' on' : '') + '" data-act="lb" data-i="' + i + '" data-v="' + k + '">' + l + '</button>').join('') + '</div><input class="in" data-bind="lookback.k' + i + '.note" value="' + esc(v.note || '') + '" placeholder="What you have seen, or what ' + nm + ' said"></div>'; }).join('') : '<p class="sub">No key results or actions were recorded last time.</p>';
+  x += '</div><div><div class="krl">What QA shows</div>';
+  const ev = lookEvidence(s, p), bm = monthLabel(smKey(p)), nmn = monthLabel(smKey(s));
+  if (!ev.bc.length) x += '<p class="sub">Last session had no QA calls ticked, so there is nothing to compare.</p>';
+  else if (!ev.nc.length) x += '<p class="sub">Tick this month\'s calls to compare them with last time.</p>';
+  else {
+    const f = v => isNum(v) ? v.toFixed(1) : '–', pc = v => isNum(v) ? Math.round(v) + '%' : '–';
+    const dlt = (b, c, dp, suf) => { if (!isNum(b) || !isNum(c)) return ''; const r = +(c - b).toFixed(dp); return '<span class="dl ' + (r > 0 ? 'up' : r < 0 ? 'dn' : 'eq') + '">' + (r > 0 ? '▲' + r.toFixed(dp) : r < 0 ? '▼' + Math.abs(r).toFixed(dp) : '=') + (r && suf ? suf : '') + '</span>'; };
+    const row = (l, b, c, d) => '<div class="evrow"><span>' + l + '</span><b class="mono">' + b + '</b><b class="mono">' + c + '</b><span>' + d + '</span></div>';
+    x += '<div class="evrow evh2"><span></span><span>' + esc(bm) + '</span><span>' + esc(nmn) + '</span><span></span></div>';
+    x += ev.qs.map(k => row(esc(k.toUpperCase() + ' ' + QTEXT[k]), f(ev.b.q[k]), f(ev.n.q[k]), dlt(ev.b.q[k], ev.n.q[k], 1))).join('');
+    x += row('Average score', pc(ev.b.overall), pc(ev.n.overall), dlt(ev.b.overall, ev.n.overall, 0, ' pts'));
+    x += row('Compliance fails', ev.b.fails, ev.n.fails, ev.n.fails < ev.b.fails ? '<span class="dl up">▼' + (ev.b.fails - ev.n.fails) + '</span>' : ev.n.fails > ev.b.fails ? '<span class="dl dn">▲' + (ev.n.fails - ev.b.fails) + '</span>' : '<span class="dl eq">=</span>');
+    x += '<p class="sub" style="margin:6px 0 0;font-size:12.5px">' + ev.bc.length + ' call' + (ev.bc.length === 1 ? '' : 's') + ' from last session against the ' + ev.nc.length + ' ticked now. Questions linked to the goal:</p><div class="row" style="gap:4px;margin-top:4px">' + QK.map(k => '<button class="lbq' + (ev.qs.includes(k) ? ' on' : '') + '" data-act="lbq" data-q="' + k + '" title="' + esc(QTEXT[k]) + '">' + k.toUpperCase() + '</button>').join('') + '</div>';
+  }
+  x += '</div></div><p class="tip" style="margin:10px 0 0">Open the session by asking ' + nm + ' how it has gone. What you mark here is used in the coaching questions, the goal and the recap email.</p></div>';
+  return x;
 }
 const RULES = [
   'Write in Australian English (organise, behaviour, enrol, enrolment, program).',
@@ -768,13 +837,14 @@ function growPrompt(s) {
     '3. Choose ONE coaching focus for this session. ' + tl() + ' coaches to a single focus at a time, so pick the one habit or gap with the highest impact, weighing compliance (always the focus if any call failed it), how often it recurs across the calls, the section weightings, any earlier coaching goal and ' + tl() + '\'s notes. Give a short title, what to coach and what good looks like on a call, how many of the calls it came up in, and one example quote with its date. Return exactly one item.',
     '4. The focus field is that same single focus, as one line.',
     '5. Recognise 2 or 3 genuine strengths seen across the calls.',
+    '7. qkeys: the 1 or 2 QA questions (q1 to q8) the coaching focus is mainly about, so progress on them can be tracked next month.',
     '6. For the coaching focus and every QA group (with or without a quote), add "better". With a quote it is what the adviser could say instead at that same moment on the call, written as the actual words they would say to the student. Natural, warm and specific to that call, one or two sentences. Always fill better. If the quote shows something done well, write how they could build on it in that same moment (for example: follow the good question with a quick summary back), so every quote has a suggestion. Quotes come from automatic call transcripts and can contain misheard words or names (for example "submit the parent leave" is likely "program leave"). Never repeat a word that looks misheard: keep that part general instead.',
     '',
     'RULES',
     RULES.join('\n'),
     '',
     'Return JSON only, in exactly this shape:',
-    '{"focus":"one line naming the main coaching focus","summary":"2 to 3 sentences on the overall picture across the calls, including progress on any earlier goal","strengths":["2 or 3 short strengths"],"groups":{"connect":{"working":"","develop":"","quote":"","date":"YYYY-MM-DD","better":""},"explore":{"working":"","develop":"","quote":"","date":"","better":""},"qualityOfAdvice":{"working":"","develop":"","quote":"","date":"","better":""},"resolve":{"working":"","develop":"","quote":"","date":"","better":""},"compliance":{"working":"","develop":"","quote":"","date":"","better":""}},"items":[{"title":"the one coaching focus","detail":"what to coach and what good looks like","calls":3,"quote":"","date":"YYYY-MM-DD","better":""}]}'
+    '{"focus":"one line naming the main coaching focus","summary":"2 to 3 sentences on the overall picture across the calls, including progress on any earlier goal","strengths":["2 or 3 short strengths"],"groups":{"connect":{"working":"","develop":"","quote":"","date":"YYYY-MM-DD","better":""},"explore":{"working":"","develop":"","quote":"","date":"","better":""},"qualityOfAdvice":{"working":"","develop":"","quote":"","date":"","better":""},"resolve":{"working":"","develop":"","quote":"","date":"","better":""},"compliance":{"working":"","develop":"","quote":"","date":"","better":""}},"items":[{"title":"the one coaching focus","detail":"what to coach and what good looks like","calls":3,"quote":"","date":"YYYY-MM-DD","better":""}],"qkeys":["q3","q4"]}'
   ].join('\n');
 }
 function outcomePrompt(s) {
@@ -814,6 +884,7 @@ function outcomePrompt(s) {
     'Never use these words or phrases: appreciate your openness, fantastic, incredible, invaluable, journey, ensure, foster, leverage, empower, elevate, embrace, delve, robust, seamless, holistic, moving forward, going forward, I wanted to take a moment, I hope this email finds you well, keep up the great work, rest assured, do not hesitate, unfortunately.',
     'Structure, with a blank line between each part, and the headings written on their own line with no colon:',
     '1. "Hi ' + first(s.adviser) + '," then a short thank you for the chat, then a paragraph of 3 to 4 sentences celebrating 2 or 3 of their real strengths from the strengths list, QA summary and notes. Name what they did (for example: the way you made the student feel at ease when she was worried about her fees) and the difference it makes for students. Only praise what the evidence shows; do not praise anything that is a development area. Praise is about the calls reviewed for this session, so say "on the calls we looked at" or "this month", never "all your calls", "always" or "every call", because earlier months may differ. Sound genuinely pleased, as if talking to them in person. Never use assessment or faint-praise language such as solid foundation, baseline, adequate, satisfactory, demonstrates, once context is established, across the board, efficiently. Example of the right tone: I really enjoyed listening to your calls this month. Students can hear that you care, and you are great at keeping things calm and clear when they are stressed. Your advice is spot on, so they leave knowing exactly what to do next.',
+    prevSession(s) ? 'Straight after the strengths paragraph in part 1, add one or two sentences on how they have gone with last time\'s goal, using the CHECK-IN ON THE LAST SESSION: celebrate anything done or partly done in plain words, and if something is not yet done, be encouraging and say we\'ll keep working on it together. Never mention scores. Skip this if nothing was checked in.' : '',
     '2. "Here\'s a quick recap so you\'ve got it in writing."',
     '3. "What we talked about" then the summary lines starting with "• ", lightly shortened if needed.',
     '4. "Your key take-away" then the agreed take-away as one plain sentence.',
@@ -837,6 +908,7 @@ function normPlan(r) {
   const gs = r.groups || {};
   const o = { focus: toText(r.focus), summary: toText(r.summary), strengths: Array.isArray(r.strengths) ? r.strengths.map(toText).filter(Boolean) : [], groups: {}, items: [] };
   GROUPS.forEach(g => { const x = gs[g.key] || {}; o.groups[g.key] = { working: toText(x.working), develop: toText(x.develop), quote: toText(x.quote), date: toText(x.date), better: toText(x.better) }; });
+  o.qkeys = (Array.isArray(r.qkeys) ? r.qkeys : []).map(k => String(k).toLowerCase()).filter(k => QK.includes(k)).slice(0, 2);
   o.items = (Array.isArray(r.items) ? r.items.slice(0, 1) : []).map(i => ({ title: toText(i.title), detail: toText(i.detail), calls: isNum(+i.calls) ? +i.calls : null, quote: toText(i.quote), date: toText(i.date), better: toText(i.better) })).filter(i => i.title);
   return o;
 }
@@ -874,6 +946,8 @@ function questionsPrompt(s) {
     'QA GROUP FEEDBACK: ' + GROUPS.map(g => { const x = (pl.groups || {})[g.key] || {}; return x.develop ? g.label + ': ' + x.develop : ''; }).filter(Boolean).join(' | '),
     'TEAM LEADER NOTES: ' + [p.observations, p.goal, p.questions].filter(Boolean).join(' | '),
     profileText(s.adviser),
+    'EARLIER COACHING',
+    prevText(s),
     '',
     'COACHING ITEMS',
     (pl.items || []).map((i, n) => (n + 1) + '. ' + i.title + ': ' + i.detail).join('\n'),
@@ -881,11 +955,12 @@ function questionsPrompt(s) {
     'TASK',
     'Write 6 coaching questions ' + tl() + ' could ask ' + first(s.adviser) + ' about the coaching focus (the first coaching item), grounded in the QA feedback above. Ask about that one focus only.',
     'Questions are open and adviser-led: they help the adviser notice and solve it themselves rather than telling them. Short and natural to say aloud. Where it helps, anchor a question to a specific call by its date and what happened (for example: On your 27 Oct call, when the student mentioned...). Each question must make sense on first hearing: ask one thing only, in plain everyday words, and keep it under 35 words. Do not assume how the adviser felt (avoid "what made it challenging" or "why did you struggle"). Do not point out a mistake in the question (avoid "what prevented you", "what did you miss", "why did you not"); ask curious, forward-looking questions instead (what would you say, what could you try, what did you notice). Do not ask how the student felt about something that did not happen. Do not paste transcript fragments into a question unless the quote is short and reads clearly; describe what happened in plain words instead. Good example: On your 3 November call, the student kept coming back to the maths prerequisites and the cost of failing. If you had stopped to sum that up for her, what would you have said? Cover all four GROW stages in order (Goal, Reality, Options, Will) and start each question with its stage and a colon: "Goal: ", "Reality: ", "Options: " or "Will: ".',
+    prevSession(s) ? 'There was an earlier coaching session. Make the FIRST question a check-in on it, starting with "Check-in: ", that names last time\'s goal or a commitment in plain everyday words and asks how it has gone (for example: Check-in: Last time you set out to summarise back before giving advice. How has that gone on your calls?). If the check-in notes say how it went, build on that: celebrate it if done, get curious if not yet. Then write the 6 GROW questions after it, so 7 questions in total.' : '',
     '',
     'RULES',
     RULES.join('\n'),
     '',
-    'Return JSON only: {"items":[["question","question","question","question","question","question"]]} with one array for the coaching focus.'
+    'Return JSON only: {"items":[["question","question","question","question","question","question"]]} with one array for the coaching focus' + (prevSession(s) ? ', the check-in question first.' : '.')
   ].join('\n');
 }
 async function buildQuestions(s) {
@@ -934,6 +1009,10 @@ function prePrompt(s, calls) {
     'Return JSON only: {"calls":[{"id":"exact id from the list","why":""}]}'
   ].join('\n');
 }
+function lastGoalLine(s) {
+  const p = prevSession(s), t = p && p.outcome && p.outcome.hibob && p.outcome.hibob.title;
+  return t ? ['We\'ll start by catching up on your goal from last time: ' + t.trim().replace(/[.\s]+$/, '') + '. Have a think about how it\'s gone and any calls where you tried it.', ''] : [];
+}
 function preTemplate(s) {
   return [
     'Hi ' + first(s.adviser) + ',',
@@ -944,6 +1023,7 @@ function preTemplate(s) {
     '',
     '[CALL LINKS]',
     '',
+    ...lastGoalLine(s),
     'In the session we will talk through what you heard and use the GROW model to set a goal together and agree on next steps. As you listen, have a think and come with a goal based on these calls.',
     '',
     'I know listening back can feel a bit awkward, but it really is one of the best ways to improve.',
@@ -1486,7 +1566,7 @@ function vPrep(s) {
   const all = callsFor(s.adviser), sel = new Set(s.callIds || []);
   const picked = all.filter(c => sel.has(c.interactionId)), st = stats(picked), weak = weakest(st, 3);
   const p = s.prep || {};
-  let h = profileCard(s.adviser, true) + loadingNote() + '<div class="split"><div class="card"><h2>QA calls to cover</h2><p class="sub">Tick the evaluations this session should draw on</p>';
+  let h = profileCard(s.adviser, true) + lookbackCard(s) + loadingNote() + '<div class="split"><div class="card"><h2>QA calls to cover</h2><p class="sub">Tick the evaluations this session should draw on</p>';
   h += '<div class="row">' + monthsOf(all).map(m => '<button class="ghost' + (isMonthSel(all, sel, m) ? ' msel' : '') + '" data-act="preset" data-preset="m:' + m + '">' + monthLabel(m) + ' <span class="mono" style="color:var(--muted)">' + all.filter(c => String(c.interactionDate).startsWith(m)).length + '</span></button>').join('') + '<button class="ghost' + (all.length && sel.size === all.length ? ' msel' : '') + '" data-act="preset" data-preset="all">Tick all</button><button class="ghost" data-act="preset" data-preset="fails">Compliance fails</button><button class="ghost" data-act="preset" data-preset="none">Clear</button><span style="margin-left:auto;font-size:13px;color:var(--muted)">' + sel.size + ' ticked</span></div>';
   h += '<div class="pick-list">' + (all.length ? all.map(c => '<label class="pick"><input type="checkbox" data-call="' + esc(c.interactionId) + '"' + (sel.has(c.interactionId) ? ' checked' : '') + '><span class="mono">' + esc(cdl(c)) + '</span><span class="mono ' + ratingPct(c.overallScore).cls + '" style="color:var(--bc);font-weight:600">' + (isNum(c.overallScore) ? c.overallScore + '%' : '–') + '</span><span class="res">' + resultPill(c) + '</span>' + (c.manual && !c.scored ? '<a class="foc" href="#/qa/' + encodeURIComponent(c.advisor) + '/' + c.id + '">Score this call</a>' : '<span class="foc" title="' + esc(toText(c.primaryCoachingFocus)) + '">' + esc(clip(c.primaryCoachingFocus, 120)) + '</span>') + '</label>').join('') : '<div class="empty">' + (QA ? 'No QA calls for ' + esc(first(s.adviser)) + ' on the dashboard. Work from your notes.' : 'QA data not loaded.') + '</div>') + '</div></div>';
   h += '<div class="grid"><div class="card"><h2>Snapshot of ticked calls</h2>';
@@ -1581,7 +1661,7 @@ function vPlan(s) {
 }
 function vNotes(s) {
   const pl = s.plan || {}, n = s.notes || {};
-  let h = profileCard(s.adviser, true);
+  let h = profileCard(s.adviser, true) + lookbackCard(s);
   if (!s.plan) h += '<div class="callout">No QA insights yet. You can still take notes, or <button class="link" data-act="build">build the insights first</button>.</div>';
   else {
     const fi = (pl.items || [])[0] || {};
@@ -1662,6 +1742,16 @@ document.addEventListener('click', e => {
     qz[x.k] = t.dataset.o; saveProfile(n, 'quiz', qz);
     if (quizAt.step >= QUIZ.length - 1) { quizAt = null; toast('Profile saved'); } else quizAt.step++;
     render(); return;
+  }
+  if (act === 'lb' && s) {
+    const i = t.dataset.i, v = t.dataset.v, cur = ((s.lookback || {})['k' + i] || {}).status;
+    setPath(s, 'lookback.k' + i + '.status', cur === v ? '' : v); saveSoon(s, 'lookback.k' + i + '.status'); render(); return;
+  }
+  if (act === 'lbq' && s) {
+    const p = prevSession(s); if (!p) return;
+    const qs = lastQs(s, p).slice(), q = t.dataset.q, i = qs.indexOf(q);
+    if (i >= 0) qs.splice(i, 1); else qs.push(q);
+    setPath(s, 'lookback.qs', QK.filter(k => qs.includes(k)).join(',')); saveSoon(s, 'lookback.qs'); render(); return;
   }
   if (act === 'quiz-back') { quizAt.step = Math.max(0, quizAt.step - 1); render(); return; }
   if (act === 'quiz-next') { quizAt.step = Math.min(QUIZ.length - 1, quizAt.step + 1); render(); return; }

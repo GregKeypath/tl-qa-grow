@@ -334,7 +334,20 @@ function buildAdvisers() {
   ADVISERS = Object.keys(map).sort((a, b) => a.localeCompare(b)).map(n => ({ name: n, partners: map[n].length ? map[n] : ['Other'], partner: map[n][0] || 'Other' }));
 }
 function partnersList() { return [...new Set(ADVISERS.flatMap(a => a.partners))].sort((a, b) => partnerLabel(a).localeCompare(partnerLabel(b))); }
-function inPartner(a) { return PARTNER === 'All' || a.partners.includes(PARTNER); }
+let TL_PARTS = { 'Greg Banks': ['UNSW', 'MBS'] }, editParts = false;
+function myParts() { return (TL_PARTS[TL] || []).filter(Boolean); }
+function activeParts() { if (PARTNER === 'Mine') return myParts().length ? myParts() : null; return PARTNER === 'All' ? null : [PARTNER]; }
+function partOk(p) { const ap = activeParts(); return !ap || ap.includes(p); }
+function partsLabel() { const ap = activeParts(); return ap ? ap.map(partnerLabel).join(' and ') : 'all partners'; }
+function inPartner(a) { const ap = activeParts(); return !ap || a.partners.some(p => ap.includes(p)); }
+function setTL(n) { TL = n; ls('grow-tl', TL); if (myParts().length) { PARTNER = 'Mine'; ls('grow-partner', PARTNER); } }
+async function loadTlParts() {
+  try { const d = await (await fetch(DB.replace(/grow_coaching$/, 'grow_tl_partners') + '.json', { cache: 'no-store' })).json(); if (d) Object.keys(d).forEach(k => { TL_PARTS[k.replace(/_/g, ' ')] = Array.isArray(d[k]) ? d[k] : []; }); } catch (e) { }
+  render();
+}
+async function saveTlParts() {
+  try { const r = await fetch(DB.replace(/grow_coaching$/, 'grow_tl_partners') + '/' + TL.replace(/[.#$\/\[\] ]/g, '_') + '.json', { method: 'PUT', body: JSON.stringify(myParts()) }); if (!r.ok) throw new Error('HTTP ' + r.status); } catch (e) { toast('Could not save your partners: ' + (e.message || e), true); }
+}
 function sessCoach(x) { return x.tl || 'Greg Banks'; }
 const SECTIONS = [
   { key: 'connect', label: 'Connect', qs: ['q1', 'q2'] },
@@ -1152,32 +1165,36 @@ function vWho() {
 function renderTop() {
   const ps = $('#partnerSel'), ts = $('#tlSel');
   if (ps) {
-    const list = ['All'].concat(partnersList());
-    if (PARTNER !== 'All' && !list.includes(PARTNER)) list.push(PARTNER);
-    ps.innerHTML = list.map(p => '<option value="' + esc(p) + '"' + (p === PARTNER ? ' selected' : '') + '>' + (p === 'All' ? 'All partners' : esc(partnerLabel(p))) + '</option>').join('');
+    const list = (myParts().length ? ['Mine'] : []).concat(['All'], partnersList());
+    if (!list.includes(PARTNER)) list.push(PARTNER);
+    ps.innerHTML = list.map(p => '<option value="' + esc(p) + '"' + (p === PARTNER ? ' selected' : '') + '>' + (p === 'All' ? 'All partners' : p === 'Mine' ? 'My partners (' + esc(myParts().map(partnerLabel).join(', ')) + ')' : esc(partnerLabel(p))) + '</option>').join('');
   }
-  if (ps) ps.style.cssText = PARTNER === 'All' ? '' : 'border-color:' + pCol(PARTNER) + ';color:' + pCol(PARTNER) + ';font-weight:700';
+  const pcTop = PARTNER === 'Mine' ? tCol(TL) : pCol(PARTNER);
+  if (ps) ps.style.cssText = PARTNER === 'All' ? '' : 'border-color:' + pcTop + ';color:' + pcTop + ';font-weight:700';
   if (ts) ts.style.cssText = TL ? 'border-color:' + tCol(TL) + ';color:' + tCol(TL) + ';font-weight:700' : '';
   if (ts) ts.innerHTML = '<option value="">Who is coaching?</option>' + TLS.map(n => '<option' + (n === TL ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
 }
 function hero() {
   const hr = new Date().getHours(), hi = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
   const shown = ADVISERS.filter(inPartner);
-  const mine = Object.values(SESS).filter(x => x && sessCoach(x) === TL && (PARTNER === 'All' || x.partner === PARTNER));
+  const mine = Object.values(SESS).filter(x => x && sessCoach(x) === TL && partOk(x.partner));
   const ym = today().slice(0, 7);
   const coachedMonth = mine.filter(x => x.complete && String(x.completedAt ? iso(new Date(x.completedAt)) : x.date).startsWith(ym)).length;
   const callsMonth = shown.reduce((n, a) => n + callsFor(a.name).filter(c => String(c.interactionDate).startsWith(ym)).length, 0);
-  const pc = PARTNER === 'All' ? '#24262b' : pCol(PARTNER);
+  const ap = activeParts(), pc = !ap ? '#24262b' : ap.length === 1 ? pCol(ap[0]) : tCol(TL);
   let h = '<div class="hero" style="--tc:' + tCol(TL) + ';--hc:' + pc + '">';
   h += '<div class="hero-t"><div class="hero-hi">' + hi + ', <span class="tl-name">' + esc(tl()) + '</span></div>';
-  h += (PARTNER === 'All' ? '' : '<div class="hero-sub">Coaching <span class="p-name">' + esc(partnerLabel(PARTNER)) + '</span> advisers</div>') + '</div>';
+  h += (!ap ? '' : '<div class="hero-sub">Coaching <span class="p-name">' + esc(partsLabel()) + '</span> advisers</div>');
+  if (TL) h += '<div class="hero-sub" style="font-size:13px;margin-top:6px">My partners: ' + (myParts().length ? esc(myParts().map(partnerLabel).join(', ')) : 'none set') + ' <button class="link" data-act="edit-parts" style="font-size:13px;color:inherit;text-decoration:underline">' + (editParts ? 'Done' : 'Change') + '</button></div>';
+  h += '</div>';
   h += '<div class="hero-stats">' + [[shown.length, 'Advisers'], [mine.filter(x => !x.complete).length, 'Your open sessions'], [coachedMonth, 'Coached this month'], [callsMonth, 'QA calls this month']].map(x => '<div><b>' + x[0] + '</b><span>' + x[1] + '</span></div>').join('') + '</div></div>';
-  if (PARTNER === 'All') h += '<div class="pchips">' + partnersList().map(p => '<button class="pchip" style="--pc:' + pCol(p) + '" data-act="partner" data-p="' + esc(p) + '">' + esc(partnerLabel(p)) + ' <b>' + ADVISERS.filter(a => a.partners.includes(p)).length + '</b></button>').join('') + '</div>';
+  if (TL && editParts) h += '<div class="card" style="margin-bottom:14px"><b>Tick the partners you look after.</b> Choosing your name will then show only these advisers.<div class="pchips" style="margin-top:10px">' + partnersList().map(p => '<button class="pchip" style="--pc:' + pCol(p) + (myParts().includes(p) ? ';background:' + pCol(p) + ';color:#fff' : '') + '" data-act="my-part" data-p="' + esc(p) + '">' + (myParts().includes(p) ? '✓ ' : '') + esc(partnerLabel(p)) + '</button>').join('') + '</div></div>';
+  if (!ap) h += '<div class="pchips">' + partnersList().map(p => '<button class="pchip" style="--pc:' + pCol(p) + '" data-act="partner" data-p="' + esc(p) + '">' + esc(partnerLabel(p)) + ' <b>' + ADVISERS.filter(a => a.partners.includes(p)).length + '</b></button>').join('') + '</div>';
   return h;
 }
 function vAdvisers() {
   let h = hero() + loadingNote();
-  const groups = PARTNER === 'All' ? partnersList() : [PARTNER];
+  const groups = activeParts() || partnersList();
   groups.forEach(pt => {
     const inGroup = ADVISERS.filter(a => a.partners.includes(pt));
     if (!inGroup.length) return;
@@ -1310,11 +1327,11 @@ function histCard(s) {
 }
 function vSessions() {
   if (!sessLoaded) return '<div class="empty">Loading sessions…</div>';
-  let list = Object.values(SESS).filter(Boolean).filter(x => (sessScope === 'all' || sessCoach(x) === TL) && (PARTNER === 'All' || x.partner === PARTNER)).sort((a, b) => String(b.date).localeCompare(String(a.date)) || (b.createdAt || 0) - (a.createdAt || 0));
+  let list = Object.values(SESS).filter(Boolean).filter(x => (sessScope === 'all' || sessCoach(x) === TL) && partOk(x.partner)).sort((a, b) => String(b.date).localeCompare(String(a.date)) || (b.createdAt || 0) - (a.createdAt || 0));
   const counts = { open: list.filter(s => !s.complete).length, done: list.filter(s => s.complete).length, all: list.length };
   if (sessFilter === 'open') list = list.filter(s => !s.complete);
   if (sessFilter === 'done') list = list.filter(s => s.complete);
-  let h = '<div class="ph"><div><h1>Sessions</h1><p>' + (sessScope === 'all' ? 'All team leaders' : 'Your sessions') + (PARTNER === 'All' ? ', all partners' : ', ' + esc(partnerLabel(PARTNER))) + ', newest first.</p></div><div class="sp"></div><div class="seg">' + [['mine', 'Mine'], ['all', 'All TLs']].map(f => '<button data-act="scope" data-scope="' + f[0] + '" class="' + (sessScope === f[0] ? 'on' : '') + '">' + f[1] + '</button>').join('') + '</div><div class="seg">' + [['open', 'Open'], ['done', 'Complete'], ['all', 'All']].map(f => '<button data-act="sfilter" data-f="' + f[0] + '" class="' + (sessFilter === f[0] ? 'on' : '') + '">' + f[1] + ' ' + counts[f[0]] + '</button>').join('') + '</div></div>';
+  let h = '<div class="ph"><div><h1>Sessions</h1><p>' + (sessScope === 'all' ? 'All team leaders' : 'Your sessions') + ', ' + esc(partsLabel()) + ', newest first.</p></div><div class="sp"></div><div class="seg">' + [['mine', 'Mine'], ['all', 'All TLs']].map(f => '<button data-act="scope" data-scope="' + f[0] + '" class="' + (sessScope === f[0] ? 'on' : '') + '">' + f[1] + '</button>').join('') + '</div><div class="seg">' + [['open', 'Open'], ['done', 'Complete'], ['all', 'All']].map(f => '<button data-act="sfilter" data-f="' + f[0] + '" class="' + (sessFilter === f[0] ? 'on' : '') + '">' + f[1] + ' ' + counts[f[0]] + '</button>').join('') + '</div></div>';
   if (sessErr) h += '<div class="callout">Could not load saved sessions (' + esc(sessErr) + ').</div>';
   if (!list.length) return h + '<div class="card empty">No sessions here yet. Go to <a href="#/advisers">Advisers</a> to start one.</div>';
   h += '<div class="card" style="padding:4px 8px;overflow-x:auto"><table class="table"><thead><tr><th>Month</th><th>Adviser</th><th>Coach</th><th>Focus or goal</th><th>Due</th><th>Status</th></tr></thead><tbody>';
@@ -1574,7 +1591,7 @@ function newSession(name) {
   const calls = callsFor(name);
   const lastMonth = calls.length ? String(calls[0].interactionDate).slice(0, 7) : '';
   const pick = calls.filter(c => String(c.interactionDate).startsWith(lastMonth));
-  const s = { id: uid(), adviser: name, tl: TL, partner: (PARTNER !== 'All' && (a.partners || []).includes(PARTNER)) ? PARTNER : a.partner, date: today(), callIds: pick.map(c => c.interactionId), prep: {}, notes: {}, createdAt: Date.now(), updatedAt: Date.now() };
+  const s = { id: uid(), adviser: name, tl: TL, partner: (a.partners || []).find(p => (activeParts() || []).includes(p)) || a.partner, date: today(), callIds: pick.map(c => c.interactionId), prep: {}, notes: {}, createdAt: Date.now(), updatedAt: Date.now() };
   SESS[s.id] = s;
   saveNow(s);
   location.hash = '#/session/' + s.id + '/prep';
@@ -1599,7 +1616,14 @@ document.addEventListener('click', e => {
     if (i >= 0) tr.splice(i, 1); else tr.push(x);
     saveProfile(name, 'traits', tr); render(); return;
   }
-  if (act === 'pick-tl') { TL = t.dataset.tl; ls('grow-tl', TL); render(); return; }
+  if (act === 'pick-tl') { setTL(t.dataset.tl); render(); return; }
+  if (act === 'edit-parts') { editParts = !editParts; render(); return; }
+  if (act === 'my-part') {
+    const p = t.dataset.p, cur = myParts().slice(), i = cur.indexOf(p);
+    if (i >= 0) cur.splice(i, 1); else cur.push(p);
+    TL_PARTS[TL] = cur; PARTNER = cur.length ? 'Mine' : 'All'; ls('grow-partner', PARTNER);
+    saveTlParts(); render(); return;
+  }
   if (act === 'scope') { sessScope = t.dataset.scope; ls('grow-scope', sessScope); render(); return; }
   if (act === 'fresh') { freshReload(); return; }
   if (act === 'toggle-call') { const id = t.dataset.cid; openCalls.has(id) ? openCalls.delete(id) : openCalls.add(id); render(); return; }
@@ -1697,7 +1721,7 @@ document.addEventListener('visibilitychange', () => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'partnerSel') { PARTNER = e.target.value; ls('grow-partner', PARTNER); render(); }
-  if (e.target.id === 'tlSel') { TL = e.target.value; ls('grow-tl', TL); render(); }
+  if (e.target.id === 'tlSel') { setTL(e.target.value); render(); }
 });
 let lastAdv = '';
 window.addEventListener('hashchange', () => { ls('grow-last', location.hash); const r = route(); if (r.page === 'adviser' && r.a !== lastAdv) { winSel = ''; lastAdv = r.a; } render(); window.scrollTo(0, 0); });
@@ -1707,6 +1731,7 @@ render();
 loadSessions();
 loadManual().then(() => { manualLoaded = true; buildAdvisers(); render(); });
 loadProfiles();
+loadTlParts();
 loadQA();
 </script>
 </body>

@@ -367,7 +367,7 @@ function buildAdvisers() {
   ADVISERS = Object.keys(map).sort((a, b) => a.localeCompare(b)).map(n => ({ name: n, partners: map[n].length ? map[n] : ['Other'], partner: map[n][0] || 'Other' }));
 }
 function partnersList() { return [...new Set(ADVISERS.flatMap(a => a.partners))].sort((a, b) => partnerLabel(a).localeCompare(partnerLabel(b))); }
-let TL_PARTS = { 'Greg Banks': ['UNSW', 'MBS'] }, editParts = false;
+let TL_PARTS = { 'Greg Banks': ['UNSW', 'MBS'], 'David Hagiel': ['UTS'], 'Layna Armstrong': ['SCU', 'JCU'], 'Brett Sanderson': ['UC', 'ECU'], 'Dilshan Fernando': ['DEAKIN', 'SIM', 'VU'] }, editParts = false;
 function myParts() { return (TL_PARTS[TL] || []).filter(Boolean); }
 function activeParts() { if (PARTNER === 'Mine') return myParts().length ? myParts() : null; return PARTNER === 'All' ? null : [PARTNER]; }
 function partOk(p) { const ap = activeParts(); return !ap || ap.includes(p); }
@@ -473,6 +473,12 @@ async function loadQA() {
     const data = JSON.parse(txt.slice(a, txt.indexOf('</' + 'script>', a)));
     QA = data;
     if (data.questions) QK.forEach(k => { if (data.questions[k] && data.questions[k].text) QTEXT[k] = data.questions[k].text; });
+    if (data.calls.some(c => !c.questions)) {
+      try {
+        const fill = (await (await fetch(DB.replace(/grow_coaching$/, 'grow_qa_questions') + '.json', { cache: 'no-store' })).json()) || {};
+        data.calls.forEach(c => { if (!c.questions && fill[c.interactionId]) c.questions = fill[c.interactionId]; });
+      } catch (e) { }
+    }
     buildAdvisers();
     QAerr = '';
   } catch (e) { QAerr = e.message || String(e); }

@@ -319,7 +319,7 @@ dialog::backdrop{background:rgba(36,38,43,.35)}
     <a href="#/advisers" data-nav="advisers" style="--nc:var(--w)"><i></i>Home</a>
     <a href="#/sessions" data-nav="sessions" style="--nc:var(--g)"><i></i>Sessions<b id="openCount"></b></a>
     <a href="#/guide" data-nav="guide" style="--nc:var(--o)"><i></i>GROW guide</a>
-    <div class="hint">QA findings come live from the BU2 QA dashboard. Sessions save automatically.</div>
+    <div class="hint">QA findings come from the automated QA dashboard, calls from 1 November 2026. Sessions save automatically.</div>
   </nav>
   <main id="main"></main>
 </div>
@@ -328,7 +328,7 @@ dialog::backdrop{background:rgba(36,38,43,.35)}
 <div class="updbar hidden" id="updBar">A new version of the GROW tool is ready. <button class="btn green sm" data-act="fresh">Reload now</button></div>
 <script>
 const QA_BASE = 'https://keypath-au.github.io/BU2-Team-Dashboard/';
-const QA_URL = QA_BASE + 'qa-dashboard.html';
+const QA_URL = 'qa-data.json';
 const DB = 'https://unsw-team-calendar-default-rtdb.asia-southeast1.firebasedatabase.app/grow_coaching';
 const MODEL = 'gemini-3.6-flash';
 const POD_C = [
@@ -465,12 +465,8 @@ async function loadQA() {
   try {
     const r = await fetch(QA_URL + '?t=' + Date.now(), { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    const txt = await r.text();
-    const tag = '<script type="application/json" id="qa-data">';
-    let i = txt.indexOf('\n' + tag);
-    if (i < 0) throw new Error('QA data block not found');
-    const a = i + 1 + tag.length;
-    const data = JSON.parse(txt.slice(a, txt.indexOf('</' + 'script>', a)));
+    const data = await r.json();
+    if (!data || !Array.isArray(data.calls)) throw new Error('QA data not found');
     QA = data;
     if (data.questions) QK.forEach(k => { if (data.questions[k] && data.questions[k].text) QTEXT[k] = data.questions[k].text; });
     if (data.calls.some(c => !c.questions)) {

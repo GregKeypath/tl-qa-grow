@@ -116,9 +116,7 @@ main{padding:24px 28px 60px;min-width:0;max-width:1320px}
 .info:hover{background:var(--g);color:#fff}
 .infopop{position:absolute;z-index:60;width:320px;max-width:calc(100vw - 24px);background:#fff;border:1px solid var(--line);border-left:4px solid var(--g);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.14);padding:12px 14px;font-size:13.5px;line-height:1.45}
 .infopop p{margin:4px 0 0}
-.pguide{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;font-size:14px;line-height:1.5}.pguide p{margin:4px 0}.gsum{font-size:14.5px;margin-bottom:12px!important}.gstyle{background:#faf9f7;border-left:4px solid var(--g);border-radius:8px;padding:10px 14px;margin:0 0 14px}
-.gtips{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin:6px 0 12px}.gtips>div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff}.gtips ul{margin:4px 0 0;padding-left:18px}.gtips details{font-size:12.5px;color:var(--muted)}.gtips summary,.gd>summary{cursor:pointer;color:var(--g)}.gsay{font-style:italic;margin-top:4px}.gd{margin-top:10px;font-size:14px}
-.look{border-left:4px solid var(--w)}
+.pguide{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;font-size:14px;line-height:1.5}.pguide p{margin:4px 0}.look{border-left:4px solid var(--w)}
 .look-g{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px;margin-top:10px}
 .lbrow{padding:8px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center}
 .lbrow .in{grid-column:1/-1;font-size:13px;padding:6px 10px}
@@ -609,7 +607,7 @@ function principlesFor(name) {
   ['task', 'choice', 'ifthen', 'checkin'].forEach(add);
   return o.slice(0, 5);
 }
-const guideKey = name => 'v2|' + QUIZ.map(x => quizOf(name)[x.k] || '').join('|');
+const guideKey = name => 'v3|' + QUIZ.map(x => quizOf(name)[x.k] || '').join('|');
 const guideBusy = {}, guideErr = {};
 function guideReady(name) { return quizDone(name) === QUIZ.length && !(quizAt && quizAt.name === name); }
 function guideOf(name) { const g = profileOf(name).guide; return g && g.key === guideKey(name) ? g : null; }
@@ -624,34 +622,29 @@ function guidePrompt(name) {
     '',
     'SUGGESTED LEADERSHIP STYLE, ALREADY DECIDED: ' + st[0] + '. ' + st[1],
     '',
-    'APPROACHES TO USE, IN THIS ORDER. Use every one, and only these. Do not name any other theory, study, author or model.',
-    ps.map(k => k + ': ' + PRINCIPLES[k][0] + '. ' + PRINCIPLES[k][2]).join('\n'),
+    'WHAT RESEARCH SUGGESTS FOR SOMEONE LIKE THIS (background to shape your advice; never name a theory, study, author or model)',
+    ps.map(k => '- ' + PRINCIPLES[k][0] + '. ' + PRINCIPLES[k][2]).join('\n'),
     '',
     'TASK',
-    'summary: 3 to 4 sentences describing how ' + nm + ' tends to respond to coaching, starting with strengths, and what that means for the team leader. Connect the answers rather than listing them.',
-    'style: 1 or 2 sentences on why the suggested style suits ' + nm + ' right now and what would show they are ready for more independence.',
-    'tips: one for each approach, with the same key. Each is 2 short sentences: first exactly what to do with ' + nm + ' and why it suits their quiz answers, then a concrete example, such as words to say or a sample plan. For ifthen, give a full example plan about a student call in the form: When (moment on a call), I will (action). For checkin, say how often and what to look at together. Do not just repeat the name of the approach.',
-    'open: one natural sentence to open the session with.',
-    'stuck: a likely sticking point for ' + nm + ' in the conversation, and one sentence the team leader could say when it happens.',
-    'avoid: 2 short things to avoid with ' + nm + ', and why.',
+    'summary: 2 short sentences, under 45 words in total, on how ' + nm + ' tends to respond to coaching. Start with a strength, then what they need from their team leader.',
+    'style: 2 short sentences, under 45 words in total, telling the team leader how to use the suggested style with ' + nm + '. Make it specific and practical, drawing on the one or two most useful research points.',
     '',
     'RULES',
     'Write as if ' + nm + ' could read it: respectful, fair and about behaviour in coaching. No personality types, labels, diagnoses, or guesses about health, background or private life. Say "tends to", not "is". It is one team leader\'s view, not a fact.',
-    'Use ' + nm + '\'s name or "they", never he or she. Plain everyday words a new team leader would understand. Spoken lines must sound like a friendly Australian team leader talking, use contractions (let\'s, I\'d, you\'re), be under 30 words and never use a word like data-driven or framework. The opening line should invite ' + nm + ' to speak first.',
+    'Use ' + nm + '\'s name or "they", never he or she. Plain everyday words a new team leader would understand. No filler.',
     RULES.join('\n'),
     '',
-    'Return JSON only: {"summary":"","style":"","tips":{' + ps.map(k => '"' + k + '":""').join(',') + '},"open":"","stuck":{"when":"","say":""},"avoid":["",""]}'
+    'Return JSON only: {"summary":"","style":""}'
   ].join('\n');
 }
 async function writeGuide(name) {
   if (guideBusy[name] || !guideReady(name)) return;
   guideBusy[name] = true; delete guideErr[name];
-  const key = guideKey(name), k = pKey(name), ps = principlesFor(name);
+  const key = guideKey(name), k = pKey(name);
   try {
-    const r = await ai(guidePrompt(name)), tips = {};
-    ps.forEach(p => { const t = toText((r.tips || {})[p]).trim(); if (t) tips[p] = t; });
-    if (!toText(r.summary) || !Object.keys(tips).length) throw new Error('No summary came back.');
-    const g = { key, style: styleOf(name), summary: toText(r.summary), why: toText(r.style), tips, order: ps.filter(p => tips[p]), open: toText(r.open), stuck: { when: toText((r.stuck || {}).when), say: toText((r.stuck || {}).say) }, avoid: (Array.isArray(r.avoid) ? r.avoid : []).map(toText).filter(Boolean).slice(0, 3), at: Date.now() };
+    const r = await ai(guidePrompt(name));
+    if (!toText(r.summary) || !toText(r.style)) throw new Error('No summary came back.');
+    const g = { key, style: styleOf(name), summary: toText(r.summary), why: toText(r.style), at: Date.now() };
     PROFILES[k] = PROFILES[k] || {};
     PROFILES[k].guide = g;
     const w = await fetch(DBP + '/' + k + '/guide.json', { method: 'PUT', body: JSON.stringify(g) });
@@ -661,15 +654,11 @@ async function writeGuide(name) {
   document.querySelectorAll('[data-guide]').forEach(el => { if (el.dataset.guide === name) el.innerHTML = guideHtml(name); });
 }
 function guideHtml(name) {
-  const g = guideOf(name), nm = esc(first(name)), q = t => '<div class="gsay">"' + esc(String(t).replace(/^["\s]+|["\s]+$/g, '')) + '"</div>';
+  const g = guideOf(name), nm = esc(first(name));
   if (guideBusy[name]) return '<p class="sub">Writing the summary and approach for ' + nm + '…</p>';
   if (guideErr[name] && !g) return '<p class="sub">Could not write the summary: ' + esc(guideErr[name]) + ' <button class="link" data-act="guide-again" data-adviser="' + esc(name) + '">Try again</button></p>';
   if (!g) return '';
-  let h = '<div class="krl">In short</div><p class="gsum">' + esc(g.summary) + '</p>';
-  h += '<div class="gstyle"><b>Leadership style to start with: ' + esc(STYLES[g.style][0]) + '</b><p>' + esc(STYLES[g.style][1]) + '</p><p>' + esc(g.why) + '</p></div>';
-  h += '<div class="krl">How to approach the conversation</div><div class="gtips">' + (g.order || []).filter(k => PRINCIPLES[k]).map(k => '<div><b>' + esc(PRINCIPLES[k][0]) + '</b><p>' + esc(g.tips[k]) + '</p><details><summary>Why this works</summary>' + esc(PRINCIPLES[k][2]) + ' <span>(' + esc(PRINCIPLES[k][1]) + ')</span></details></div>').join('') + '</div>';
-  h += '<div class="gtips"><div><b>A way to open</b>' + q(g.open) + '</div>' + (g.stuck && g.stuck.say ? '<div><b>If you get stuck</b><p>' + esc(g.stuck.when) + '</p>' + q(g.stuck.say) + '</div>' : '') + ((g.avoid || []).length ? '<div><b>Try to avoid</b><ul>' + g.avoid.map(a => '<li>' + esc(a) + '</li>').join('') + '</ul></div>' : '') + '</div>';
-  return h + '<p class="sub hapn">A starting point based on the quiz answers, not an assessment of ' + nm + '. Trust what you see in the room. <button class="link" data-act="guide-again" data-adviser="' + esc(name) + '">Write it again</button></p>';
+  return '<div class="krl">In short</div><p>' + esc(g.summary) + '</p><div class="krl" style="margin-top:10px">Leadership style recommendation</div><p><b>' + esc(STYLES[g.style][0]) + '.</b> ' + esc(g.why) + '</p><p class="sub hapn">A starting point from the quiz answers. <button class="link" data-act="guide-again" data-adviser="' + esc(name) + '">Write it again</button></p>';
 }
 function guideBlock(name) {
   if (!guideReady(name)) return '';
@@ -700,7 +689,7 @@ function profileCard(name, compact) {
   const chips = QUIZ.filter(x => qz[x.k]).map(x => '<span class="ptrait on" title="' + esc(x.s) + '">' + fill(qz[x.k]) + '</span>').join('') + tr.map(t => '<span class="ptrait on">' + esc(t) + '</span>').join('');
   if (compact) {
     if (!hasProfile(name)) return '<div class="callout" style="margin-bottom:14px">No coaching profile for ' + nm + ' yet. <a href="#/adviser/' + encodeURIComponent(name) + '">Take the 2 minute quiz</a> so the AI can match its tone to them.</div>';
-    return '<div class="card prof prof-c" style="margin-bottom:14px"><div class="row" style="gap:4px"><b style="margin-right:4px">Coaching profile</b>' + chips + '<span style="flex:1"></span><a href="#/adviser/' + encodeURIComponent(name) + '" style="font-size:13px">Edit</a></div>' + ((p.notes || '').trim() ? '<div style="font-size:13.5px;margin-top:6px;white-space:pre-wrap">' + esc(p.notes) + '</div>' : '') + (guideReady(name) ? '<details class="gd"><summary>How to approach the conversation with ' + nm + '</summary>' + guideBlock(name) + '</details>' : '') + '</div>';
+    return '<div class="card prof prof-c" style="margin-bottom:14px"><div class="row" style="gap:4px"><b style="margin-right:4px">Coaching profile</b>' + chips + '<span style="flex:1"></span><a href="#/adviser/' + encodeURIComponent(name) + '" style="font-size:13px">Edit</a></div>' + ((p.notes || '').trim() ? '<div style="font-size:13.5px;margin-top:6px;white-space:pre-wrap">' + esc(p.notes) + '</div>' : '') + guideBlock(name) + '</div>';
   }
   let h = '<div class="card prof" style="margin-bottom:14px"><div class="row"><h2 style="margin:0">Coaching profile' + ii('profile') + '</h2><span style="flex:1"></span><span class="save">' + (p.updatedAt ? 'Updated by ' + esc(p.updatedBy || 'a team leader') + ', ' + fmtDate(iso(new Date(p.updatedAt))) : 'Shared with all team leaders') + '</span></div>';
   if (quizAt && quizAt.name === name) {
@@ -1391,7 +1380,7 @@ function vPre(s) {
   return h;
 }
 const INFO = {
-  profile: ['Coaching profile', 'A one-off quiz on how this adviser takes feedback and coaching. The AI uses it to set the tone of everything it writes, and never mentions it to the adviser. When it is finished you get a short summary, a leadership style to start with and tips for the conversation, each based on published research.', 'The style idea comes from situational leadership: match how much you guide to how skilled and self-driven someone is right now. It is popular and practical, but studies testing it are mixed, so treat it as a starting point. Take the quiz once, after you have coached them a couple of times. Retake it if you notice a change, for example they have grown in confidence.'],
+  profile: ['Coaching profile', 'A one-off quiz on how this adviser takes feedback and coaching. The AI uses it to set the tone of everything it writes, and never mentions it to the adviser. When it is finished you get a short summary and a leadership style recommendation, shaped by published research on feedback, motivation and coaching.', 'The style idea comes from situational leadership: match how much you guide to how skilled and self-driven someone is right now. It is popular and practical, but studies testing it are mixed, so treat it as a starting point. Take the quiz once, after you have coached them a couple of times. Retake it if you notice a change, for example they have grown in confidence.'],
   lookback: ['Last time', 'The one goal you agreed at the last session, and whether it has been happening since.', 'The tool checks every QA call since that session and gives you the answer, so there is nothing to rate. Yes means at least 80% of calls, Partly is 25% to 79%, and Not yet is below 25%. A big improvement also counts as Partly. Listen to one of the example calls, then open the session by asking how it has gone. The answer flows into the coaching questions, goal and recap email.'],
   calls: ['QA calls to cover', 'The evaluated calls this session draws on. New sessions start with 3 calls from the latest month that share the same weak spot.', 'Keep it to 2 to 4 calls with a common theme, so the session has one clear focus. Tick Compliance fails first if there are any.'],
   snapshot: ['Snapshot', 'Averages across the ticked calls only.', 'Use the lowest questions to sense-check the coaching focus. If they do not match what you heard, add that to your observations.'],

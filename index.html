@@ -856,7 +856,7 @@ function happenLine(s, o) {
   return nm + ' did this on ' + o.tn.y + ' of ' + o.tn.n + ' calls (' + o.tn.pct + '%)' + (o.tb.pct === null ? '' : o.tn.pct > o.tb.pct ? ', up from ' + o.tb.pct + '% before the session' : o.tn.pct < o.tb.pct ? ', down from ' + o.tb.pct + '% before the session' : ', the same as before the session') + '. Checked: ' + what + '.';
 }
 const aiBusy = {}, aiErr = {};
-const aiKey = (s, p, o) => [p.id, o.ms.join('+'), o.tn.y, o.tn.n].join('|');
+const aiKey = (s, p, o) => ['v2', p.id, o.ms.join('+'), o.tn.y, o.tn.n].join('|');
 function happenAiHtml(s, p, o) {
   const a = (s.lookback || {}).ai, ok = a && a.key === aiKey(s, p, o), li = l => '<ul>' + l.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>';
   if (ok) return '<p class="hapa">' + esc(a.answer) + '</p><div class="hap2">' + (a.doing.length ? '<div><b>What the calls show ' + esc(first(s.adviser)) + ' doing</b>' + li(a.doing) + '</div>' : '') + (a.gaps.length ? '<div><b>Where it\'s still being missed</b>' + li(a.gaps) + '</div>' : '') + '</div><p class="sub hapn">Written by AI from the QA evaluator\'s notes on the ' + a.read + ' most recent calls since the session. The notes come from the call transcripts.</p>';
@@ -866,7 +866,7 @@ function happenAiHtml(s, p, o) {
 }
 function happenPrompt(s, p, o) {
   const h = (p.outcome && p.outcome.hibob) || {}, n = p.notes || {}, use = o.n.filter(c => didAll(c, o.ms) !== null).slice(0, 60);
-  const lines = use.map(c => fmtDate(String(c.interactionDate).slice(0, 10)) + ' | ' + (didAll(c, o.ms) ? 'DID IT' : 'MISSED') + ' | ' + o.ms.map(m => {
+  const lines = use.map(c => fmtDate(String(c.interactionDate).slice(0, 10)) + ' | ' + (c.duration ? 'length ' + c.duration : '') + ' | ' + (didAll(c, o.ms) ? 'DID IT' : 'MISSED') + ' | ' + o.ms.map(m => {
     if (CHECKS[m]) { const x = (c.compliance.checklist || []).find(y => y.requirement === CHECKS[m][1]); return CHECKS[m][0] + ': ' + (x ? x.status + ', ' + clip(x.evidence, 160) : 'n/a'); }
     const q = (c.questions || {})[m]; return q ? m.toUpperCase() + ' ' + (isNum(q.score) ? q.score + '/5' : 'n/a') + ': ' + clip(q.rationale, 280) : '';
   }).filter(Boolean).join(' || '));
@@ -886,14 +886,14 @@ function happenPrompt(s, p, o) {
     'answer: 2 short sentences in plain English saying whether the goal is happening, agreeing with the result above, and what stands out most.',
     'doing: 1 to 3 short points on what the adviser is actually doing on calls towards this goal. Name a call date where it helps.',
     'gaps: 1 to 3 short points on what is missed when it does not happen, with the pattern if there is one. Name a call date where it helps. Empty if there is no real gap.',
-    'Stay on this one goal. Never name a student or quote line numbers. If the notes cannot show part of the goal, such as exact words the adviser was going to use, say so in the answer. Do not guess at reasons. Write dates like 3rd December.',
+    'Stay on this one goal. Never name a student or quote line numbers. If the notes cannot show part of the goal, such as exact words the adviser was going to use, say so in the answer. Do not guess at reasons. If misses cluster by call length or by date, say so. Do not repeat the call count or percentage, they are shown above your answer. Use the adviser\'s first name or "they", never he or she. Write dates like 3rd December, without the year.',
     RULES.join('\n'),
     '',
     'Return JSON only: {"answer":"","doing":[""],"gaps":[""]}'
   ].join('\n') };
 }
 async function happenAi(s, p, o) {
-  if (aiBusy[s.id]) return;
+  if (aiBusy[s.id] || !o.verdict) return;
   aiBusy[s.id] = true; delete aiErr[s.id];
   const key = aiKey(s, p, o);
   try {

@@ -470,6 +470,16 @@ function toast(msg, bad) {
 }
 function busy(msg) { $('#busyMsg').textContent = msg || ''; $('#busy').classList.toggle('hidden', !msg); }
 
+const LIVE_FROM = '2026-12-06', LIVE_LABEL = '7th December';
+const isLive = c => !!c.manual || String(c.interactionDate) >= LIVE_FROM;
+function retire(c) {
+  c.retired = c.result === 'Auto-Fail';
+  if (c.retired) c.result = 'Not counted';
+  c.compliance = { result: 'Not counted', checklist: [], note: 'Before compliance reviews went live on 7th December 2026, so compliance is not counted.' };
+  const comp = /complian|disclos|identity|verif/i;
+  if (comp.test(toText(c.primaryCoachingFocus))) c.primaryCoachingFocus = '';
+  if (comp.test(toText(c.coachingRecommendation))) c.coachingRecommendation = '';
+}
 async function loadQA() {
   try {
     const r = await fetch(QA_URL + '?t=' + Date.now(), { cache: 'no-store' });
@@ -477,6 +487,7 @@ async function loadQA() {
     const data = await r.json();
     if (!data || !Array.isArray(data.calls)) throw new Error('QA data not found');
     data.calls.forEach(c => {
+      if (!isLive(c)) { retire(c); return; }
       if (c.review !== 'Overturned' || c.result === 'Auto-Fail' || !c.compliance) return;
       (c.compliance.checklist || []).forEach(x => { if (/^fail$/i.test(x.status || '')) { x.status = 'Pass'; x.evidence = 'Overturned on review'; } });
       c.compliance.note = 'Compliance fail overturned on review.';
@@ -614,7 +625,7 @@ function cdl(c) {
 }
 function resultPill(c) {
   if (c.manual && !c.scored) return '<span class="pill st-prep">Not scored</span>';
-  if (inReview(c)) return '<span class="pill st-prep">In review</span>';
+  if (c.retired) return '<span class="pill st-prep" title="Before compliance reviews went live on ' + LIVE_LABEL + ', so not counted">Not counted</span>';
   return c.result === 'Auto-Fail' ? '<span class="pill fail">Auto-fail</span>' : '<span class="pill pass">Pass</span>';
 }
 function inWindow(calls, w) {
@@ -625,7 +636,9 @@ function inWindow(calls, w) {
 }
 function stats(calls) {
   const r = { n: calls.length, overall: null, sec: {}, q: {}, fails: 0 };
-  r.overall = avg(calls.filter(c => isNum(c.overallScore) || c.result === 'Auto-Fail').map(c => c.result === 'Auto-Fail' ? 0 : c.overallScore));
+  const live = calls.filter(isLive);
+  r.live = live.length;
+  r.overall = avg((live.length ? live : calls).filter(c => isNum(c.overallScore) || c.result === 'Auto-Fail').map(c => c.result === 'Auto-Fail' ? 0 : c.overallScore));
   r.raw = avg(calls.map(c => c.overallScore).filter(isNum));
   calls.forEach(c => { const cr = c.compliance && c.compliance.result; if (cr === 'Fail' || cr === 'Auto-Fail' || c.result === 'Auto-Fail') r.fails++; });
   SECTIONS.forEach(s => { r.sec[s.key] = avg(calls.map(c => c.sections && c.sections[s.key] && c.sections[s.key].pct).filter(isNum)); });
@@ -738,7 +751,7 @@ function brief(all) {
   const st = stats(calls);
   const dates = calls.map(c => c.interactionDate).sort();
   const L = [];
-  L.push(calls.length + ' evaluated calls from ' + fmtDate(dates[0]) + ' to ' + fmtDate(dates[dates.length - 1]) + '. Average overall score ' + (isNum(st.overall) ? Math.round(st.overall) + '%' : 'n/a') + ' with auto-fails counted as 0, or ' + (isNum(st.raw) ? Math.round(st.raw) + '%' : 'n/a') + ' on call quality alone. Compliance fails: ' + st.fails + '.');
+  L.push(calls.length + ' evaluated calls from ' + fmtDate(dates[0]) + ' to ' + fmtDate(dates[dates.length - 1]) + '. Average overall score ' + (isNum(st.overall) ? Math.round(st.overall) + '%' : 'n/a') + ' with auto-fails counted as 0, or ' + (isNum(st.raw) ? Math.round(st.raw) + '%' : 'n/a') + ' on call quality alone. Compliance fails: ' + (st.live ? st.fails + ' of the ' + st.live + ' calls since compliance reviews went live on ' + LIVE_LABEL : 'not counted, all calls are from before compliance reviews went live') + '.');
   L.push('Section averages: ' + SECTIONS.map(s => s.label + ' ' + (isNum(st.sec[s.key]) ? (st.sec[s.key] / 20).toFixed(1) + '/5 (' + ratingPct(st.sec[s.key]).label + ')' : 'n/a')).join('; ') + '.');
   L.push('Question averages: ' + QK.map(k => k.toUpperCase() + ' ' + (isNum(st.q[k]) ? st.q[k].toFixed(1) : 'n/a')).join(', ') + '.');
   calls.slice().sort((a, b) => String(a.interactionDate).localeCompare(String(b.interactionDate))).forEach(c => {
@@ -814,24 +827,23 @@ function checksFor(s, p, i) {
   return typeof v.m === 'string' ? v.m.split(',').filter(k => CHECKS[k] || QK.includes(k)) : autoChecks(p, i);
 }
 function checkLabel(m) { return CHECKS[m] ? CHECKS[m][0] : m.toUpperCase() + ' ' + QTEXT[m]; }
-function inReview(c) { return c.result === 'Auto-Fail' && /^(Requires review|Submitted)$/.test(c.review || ''); }
 function didIt(c, m) {
   if (CHECKS[m]) {
     const x = ((c.compliance && c.compliance.checklist) || []).find(y => y.requirement === CHECKS[m][1]);
     if (!x || !/^(pass|fail)$/i.test(x.status || '')) return null;
     if (/^pass$/i.test(x.status)) return true;
-    return inReview(c) ? 'review' : false;
+    return false;
   }
   const v = c.questions && c.questions[m] && c.questions[m].score;
   return isNum(v) ? v >= 4 : null;
 }
 function didAll(c, ms) {
   const r = ms.map(m => didIt(c, m)).filter(x => x !== null);
-  return !r.length ? null : r.includes(false) ? false : r.includes('review') ? 'review' : true;
+  return !r.length ? null : r.includes(false) ? false : true;
 }
 function rateOf(calls, f, min) {
   const r = calls.map(f), y = r.filter(x => x === true).length, n = r.filter(x => x === false).length;
-  return { y, n: y + n, pct: y + n >= (min || 1) ? Math.round(100 * y / (y + n)) : null, rev: r.filter(x => x === 'review').length };
+  return { y, n: y + n, pct: y + n >= (min || 1) ? Math.round(100 * y / (y + n)) : null };
 }
 function happening(s, p, i) {
   const ms = checksFor(s, p, i), all = callsFor(s.adviser).filter(c => /^\d{4}-\d{2}-\d{2}/.test(c.interactionDate || '') && !(c.manual && !c.callDate));
@@ -842,16 +854,14 @@ function happening(s, p, i) {
   o.verdict = '';
   if (ms.length && o.tn.n >= 3) {
     const up = o.rows.some(r => r.b.pct !== null && r.n.pct !== null && r.n.pct - r.b.pct >= 20);
-    const low = Math.round(100 * o.tn.y / (o.tn.n + o.tn.rev));
-    o.verdict = o.tb.pct >= 80 && low >= 80 ? 'flat' : low >= 80 ? 'done' : low >= 50 || up ? 'partly' : 'not';
+    o.verdict = o.tb.pct >= 80 && o.tn.pct >= 80 ? 'flat' : o.tn.pct >= 80 ? 'done' : o.tn.pct >= 25 || up ? 'partly' : 'not';
   }
   const wk = {};
   n.forEach(c => { const d = day(c), x = new Date(d + 'T00:00:00'), k = addDays(d, -((x.getDay() + 6) % 7)); (wk[k] = wk[k] || []).push(c); });
-  o.weeks = Object.keys(wk).sort().slice(-6).map(k => Object.assign({ k }, rateOf(wk[k], c => didAll(c, ms)))).filter(w => w.n || w.rev);
+  o.weeks = Object.keys(wk).sort().slice(-6).map(k => Object.assign({ k }, rateOf(wk[k], c => didAll(c, ms)))).filter(w => w.n);
   o.yes = n.filter(c => didAll(c, ms) === true).slice(0, 2); o.no = n.filter(c => didAll(c, ms) === false).slice(0, 2);
-  o.unrev = ms.some(m => CHECKS[m]) ? n.filter(c => c.review === 'Before go-live' && didAll(c, ms) === false).length : 0;
-  if (o.unrev) { const last = QA.calls.reduce((a, c) => c.review === 'Before go-live' && c.interactionDate > a ? c.interactionDate : a, ''), from = addDays(last.slice(0, 10), 1); o.rv = Object.assign({ from }, rateOf(n.filter(c => day(c) >= from), c => didAll(c, ms))); }
-  o.over = ms.some(m => CHECKS[m]) ? n.filter(c => c.review === 'Overturned' && c.result !== 'Auto-Fail').length : 0;
+  o.comp = ms.some(m => CHECKS[m]);
+  if (o.comp) { const l = n.filter(c => isLive(c) && !c.manual), f = l.filter(c => c.result === 'Auto-Fail'); o.c = { n: l.length, f: f.length, up: f.filter(c => c.review === 'Upheld').length, wait: f.filter(c => c.review === 'Requires review').length, over: l.filter(c => c.review === 'Overturned' && c.result !== 'Auto-Fail').length }; o.c.sub = f.filter(c => c.review === 'Submitted').length; }
   return o;
 }
 const HAP = { flat: 'Already high before', done: 'Happening', partly: 'Partly happening', not: 'Not happening yet' };
@@ -876,12 +886,15 @@ function happenCard(s, p, i) {
   x += '<span class="hapv ' + o.verdict + '">' + HAP[o.verdict] + '</span>' + (v.status === o.verdict || o.verdict === 'flat' ? '' : '<button class="link" data-act="lb" data-i="' + i + '" data-v="' + o.verdict + '">Mark as ' + LB.find(l => l[0] === o.verdict)[1] + '</button>') + '</div>';
   x += '<div class="evrow evh2"><span>Share of calls</span><span>Before</span><span>Since</span><span></span></div>' + o.rows.map(r => row(esc(checkLabel(r.m)) + (CHECKS[r.m] ? '' : ' <span style="color:var(--muted)">(scored 4 or 5)</span>'), r.b, r.n)).join('');
   if (o.ms.length > 1) x += row('<b style="text-align:left">All of these on one call</b>', o.tb, o.tn);
-  if (o.weeks.length > 1) x += '<div class="hapw">' + o.weeks.map(w => '<div title="' + w.y + ' of ' + w.n + ' calls' + (w.rev ? ', plus ' + w.rev + ' in review' : '') + '"><em>' + (w.n ? w.pct + '%' : '–') + '</em><i style="height:' + Math.max(2, Math.round((w.pct || 0) * .34)) + 'px' + (w.rev ? ';opacity:.45' : '') + '"></i><span>' + esc(fmtDate(w.k, false)) + '</span><span>' + (w.rev ? w.rev + ' in review' : '&nbsp;') + '</span></div>').join('') + '</div><p class="sub hapn">Each bar is the week starting that date.' + (o.tn.rev ? ' Faded weeks have fails still in review, so expect them to drop if those are upheld.' : '') + '</p>';
-  const notes = [o.b.length + ' call' + (o.b.length === 1 ? '' : 's') + ' in the 30 days before the session, ' + o.n.length + ' since.'];
-  if (o.tn.rev) notes.push(o.tn.rev + ' failed call' + (o.tn.rev === 1 ? ' is' : 's are') + ' still being reviewed, so not counted yet. If all are upheld, the overall figure is ' + Math.round(100 * o.tn.y / (o.tn.n + o.tn.rev)) + '%.');
+  if (o.weeks.length > 1) x += '<div class="hapw">' + o.weeks.map(w => '<div title="' + w.y + ' of ' + w.n + ' calls' + '"><em>' + (w.n ? w.pct + '%' : '–') + '</em><i style="height:' + Math.max(2, Math.round((w.pct || 0) * .34)) + 'px' + '"></i><span>' + esc(fmtDate(w.k, false)) + '</span></div>').join('') + '</div><p class="sub hapn">Each bar is the week starting that date.</p>';
+  const notes = [];
+  if (o.ms.some(m => !CHECKS[m])) notes.push('Scores compare the ' + o.b.length + ' call' + (o.b.length === 1 ? '' : 's') + ' in the 30 days before the session with the ' + o.n.length + ' since.');
+  if (o.comp) {
+    const parts = [];
+    if (o.c.up) parts.push(o.c.up + ' upheld'); if (o.c.sub) parts.push(o.c.sub + ' submitted'); if (o.c.wait) parts.push(o.c.wait + ' awaiting review');
+    notes.push('<b>' + o.c.f + ' of ' + o.c.n + ' calls non-compliant</b>' + (parts.length ? ' (' + parts.join(', ') + ')' : '') + '. ' + (o.c.over ? o.c.over + ' overturned and counted as compliant. ' : '') + 'Same count as the QA dashboard, from when compliance reviews went live on ' + LIVE_LABEL + '. Earlier compliance results are not counted' + (o.b.length && o.b.every(c => !isLive(c)) ? ', so there is no before figure.' : '.'));
+  }
   if (o.verdict === 'flat') notes.unshift('The scores were already high before the session, so they can\'t show whether this goal has made a difference. Ask ' + nm + ' and listen to a call.');
-  if (o.over) notes.push(o.over + ' overturned on review and counted as a pass.');
-  if (o.unrev) notes.push(o.unrev + ' of the fails are from before compliance reviews began, so nobody has reviewed them.' + (o.rv && o.rv.n ? ' On calls since reviews began (' + esc(fmtDate(o.rv.from, false)) + '), it is ' + o.rv.y + ' of ' + o.rv.n + ' (' + o.rv.pct + '%).' : ''));
   x += '<p class="sub hapn">' + notes.join(' ') + '</p>';
   const why = (c, ok) => { const q = o.ms.filter(m => !CHECKS[m] && didIt(c, m) === ok).map(m => (c.questions[m].rationale || '')).filter(Boolean)[0]; if (q) return clip(q, 220); if (ok) return 'All completed.'; return 'Missed: ' + o.ms.filter(m => didIt(c, m) === false).map(checkLabel).join(', ') + '.'; };
   const ex = (c, ok) => '<div class="hapx ' + (ok ? 'y' : 'n') + '"><b>' + (ok ? 'Did it' : 'Missed it') + ', ' + esc(cdl(c)) + '</b>' + (c.duration ? ' (' + esc(c.duration) + ')' : '') + (/^https:/.test(c.transcriptUrl || '') ? ' <a href="' + esc(c.transcriptUrl) + '" target="_blank" rel="noopener">Listen</a>' : '') + '<br>' + esc(why(c, ok)) + '</div>';
@@ -896,7 +909,7 @@ function lookText(s) {
   its.forEach((t, i) => { const v = lb['k' + i] || {}; L.push('- ' + t.replace(/[.\s]+$/, '') + ': ' + (LB_TXT[v.status] || 'not checked yet') + (v.note ? ' (' + v.note + ')' : '') + (happenText(s, p, i) ? '. ' + happenText(s, p, i) + '.' : '')); });
   const ev = lookEvidence(s, p), f = v => isNum(v) ? v.toFixed(1) : 'n/a';
   let q = '';
-  if (ev.bc.length && ev.nc.length && ev.qs.length) q = 'QA on the questions linked to the last goal, last session calls compared with this session calls: ' + ev.qs.map(k => k.toUpperCase() + ' ' + QTEXT[k] + ' ' + f(ev.b.q[k]) + ' then ' + f(ev.n.q[k])).join('; ') + '. Average overall ' + (isNum(ev.b.overall) ? Math.round(ev.b.overall) + '%' : 'n/a') + ' then ' + (isNum(ev.n.overall) ? Math.round(ev.n.overall) + '%' : 'n/a') + '.';
+  if (ev.bc.length && ev.nc.length && ev.qs.length) q = 'QA on the questions linked to the last goal, last session calls compared with this session calls: ' + ev.qs.map(k => k.toUpperCase() + ' ' + QTEXT[k] + ' ' + f(ev.b.q[k]) + ' then ' + f(ev.n.q[k])).join('; ') + '. Average call quality before compliance ' + (isNum(ev.b.raw) ? Math.round(ev.b.raw) + '%' : 'n/a') + ' then ' + (isNum(ev.n.raw) ? Math.round(ev.n.raw) + '%' : 'n/a') + '.';
   return 'CHECK-IN ON THE LAST SESSION (what the adviser committed to and how it has gone. The team leader\'s own mark and note come first; the QA figures are background and must never be quoted to the adviser):\n' + (L.join('\n') || 'No key results or actions recorded.') + (q ? '\n' + q : '');
 }
 function lookbackCard(s) {
@@ -919,8 +932,9 @@ function lookbackCard(s) {
     const row = (l, b, c, d) => '<div class="evrow"><span>' + l + '</span><b class="mono">' + b + '</b><b class="mono">' + c + '</b><span>' + d + '</span></div>';
     x += '<div class="evrow evh2"><span></span><span>' + esc(bm) + '</span><span>' + esc(nmn) + '</span><span></span></div>';
     x += ev.qs.map(k => row(esc(k.toUpperCase() + ' ' + QTEXT[k]), f(ev.b.q[k]), f(ev.n.q[k]), dlt(ev.b.q[k] * 20, ev.n.q[k] * 20, 0, '%'))).join('');
-    x += row('Average score', pc(ev.b.overall), pc(ev.n.overall), dlt(ev.b.overall, ev.n.overall, 0, '%'));
-    x += row('Compliance fails', ev.b.fails, ev.n.fails, ev.n.fails < ev.b.fails ? '<span class="dl up">▼' + (ev.b.fails - ev.n.fails) + '</span>' : ev.n.fails > ev.b.fails ? '<span class="dl dn">▲' + (ev.n.fails - ev.b.fails) + '</span>' : '<span class="dl eq">=</span>');
+    const same = !ev.b.live === !ev.n.live, bo = same ? ev.b.overall : ev.b.raw, no = same ? ev.n.overall : ev.n.raw;
+    x += row(same ? 'Average score' : 'Average score, before compliance', pc(bo), pc(no), dlt(bo, no, 0, '%'));
+    if (ev.b.live && ev.n.live) x += row('Compliance fails', ev.b.fails, ev.n.fails, ev.n.fails < ev.b.fails ? '<span class="dl up">▼' + (ev.b.fails - ev.n.fails) + '</span>' : ev.n.fails > ev.b.fails ? '<span class="dl dn">▲' + (ev.n.fails - ev.b.fails) + '</span>' : '<span class="dl eq">=</span>');
     x += '<p class="sub" style="margin:6px 0 0;font-size:12.5px">' + ev.bc.length + ' call' + (ev.bc.length === 1 ? '' : 's') + ' from last session against the ' + ev.nc.length + ' ticked now. Questions linked to the goal:</p><div class="row" style="gap:4px;margin-top:4px">' + QK.map(k => '<button class="lbq' + (ev.qs.includes(k) ? ' on' : '') + '" data-act="lbq" data-q="' + k + '" title="' + esc(QTEXT[k]) + '">' + k.toUpperCase() + '</button>').join('') + '</div>';
   }
   x += '</div></div><p class="tip" style="margin:10px 0 0">Open the session by asking ' + nm + ' how it has gone. What you mark here is used in the coaching questions, the goal and the recap email.</p></div>';
@@ -1576,7 +1590,7 @@ function vAdviser(name) {
   h += '<button class="ghost" data-act="go" data-href="#/qa/' + encodeURIComponent(name) + '/new">+ Add QA call</button><button class="btn green" data-act="new-session" data-adviser="' + esc(name) + '">Start coaching session</button></div>';
   h += profileCard(name);
   h += loadingNote();
-  h += '<div class="tiles"><div class="tile"><span>Calls in view</span><b>' + calls.length + '</b></div><div class="tile ' + ratingPct(st.overall).cls + '" title="As on the QA dashboard, an auto-fail counts as 0%"><span>Average score' + (st.fails && isNum(st.raw) ? ' (' + Math.round(st.raw) + '% before auto-fails)' : '') + '</span><b style="color:var(--bc)">' + (isNum(st.overall) ? Math.round(st.overall) + '%' : '–') + '</b>' + dl(st.overall, pst && pst.overall, 1, 0).replace(/(\d)<\/span>$/, '$1%</span>') + '</div><div class="tile"><span>Compliance fails</span><b style="color:' + (st.fails ? 'var(--dnm)' : 'inherit') + '">' + st.fails + '</b></div><div class="tile"><span>Last coached</span><b style="font-size:18px">' + (ss.find(x => x.complete) ? smLabel(ss.find(x => x.complete)) : 'Not yet') + '</b></div></div>';
+  h += '<div class="tiles"><div class="tile"><span>Calls in view</span><b>' + calls.length + '</b></div><div class="tile ' + ratingPct(st.overall).cls + '" title="As on the QA dashboard, an auto-fail counts as 0%"><span>Average score' + (st.fails && isNum(st.raw) ? ' (' + Math.round(st.raw) + '% before auto-fails)' : '') + '</span><b style="color:var(--bc)">' + (isNum(st.overall) ? Math.round(st.overall) + '%' : '–') + '</b>' + dl(st.overall, pst && !pst.live === !st.live ? pst.overall : null, 1, 0).replace(/(\d)<\/span>$/, '$1%</span>') + '</div><div class="tile"><span>Compliance fails</span><b style="color:' + (st.fails ? 'var(--dnm)' : 'inherit') + '">' + (st.live ? st.fails + '<small style="font-size:13px;font-weight:500;color:var(--muted)"> of ' + st.live + ' since ' + LIVE_LABEL.replace('December', 'Dec') + '</small>' : '–') + '</b></div><div class="tile"><span>Last coached</span><b style="font-size:18px">' + (ss.find(x => x.complete) ? smLabel(ss.find(x => x.complete)) : 'Not yet') + '</b></div></div>';
   h += '<div class="split"><div class="card"><h2>Sections</h2><p class="sub">Average across the calls in view, on the 1 to 5 scale.' + cmpNote + '</p>';
   h += SECTIONS.map(s => { const p = st.sec[s.key], r = ratingPct(p); return '<div class="secrow ' + r.cls + '"><b>' + s.label + '</b><div class="bar"><i style="width:' + (isNum(p) ? p : 0) + '%"></i></div><span class="mono">' + (isNum(p) ? (p / 20).toFixed(1) + '/5' : '–') + dl(p, pst && pst.sec[s.key], 1, 0, '%') + '</span><span class="pill">' + r.label + '</span></div>'; }).join('');
   h += '</div><div class="card"><h2>Questions</h2><p class="sub">Lowest scoring questions are marked as a focus.' + cmpNote + '</p>' + noQNote(calls);
@@ -1764,7 +1778,7 @@ function vPrep(s) {
   h += '<div class="pick-list">' + (all.length ? all.map(c => '<label class="pick"><input type="checkbox" data-call="' + esc(c.interactionId) + '"' + (sel.has(c.interactionId) ? ' checked' : '') + '><span class="mono">' + esc(cdl(c)) + '</span><span class="mono ' + ratingPct(c.overallScore).cls + '" style="color:var(--bc);font-weight:600">' + (isNum(c.overallScore) ? c.overallScore + '%' : '–') + '</span><span class="res">' + resultPill(c) + '</span>' + (c.manual && !c.scored ? '<a class="foc" href="#/qa/' + encodeURIComponent(c.advisor) + '/' + c.id + '">Score this call</a>' : '<span class="foc" title="' + esc(toText(c.primaryCoachingFocus)) + '">' + esc(clip(c.primaryCoachingFocus, 120)) + '</span>') + '</label>').join('') : '<div class="empty">' + (QA ? 'No QA calls for ' + esc(first(s.adviser)) + ' on the dashboard. Work from your notes.' : 'QA data not loaded.') + '</div>') + '</div></div>';
   h += '<div class="grid"><div class="card"><h2>Snapshot of ticked calls' + ii('snapshot') + '</h2>';
   if (picked.length) {
-    h += '<div class="row" style="gap:18px;margin-bottom:10px"><div class="score ' + ratingPct(st.overall).cls + '"><b style="color:var(--bc)">' + Math.round(st.overall || 0) + '%</b><span>average</span></div><div class="score"><b style="color:' + (st.fails ? 'var(--dnm)' : 'inherit') + '">' + st.fails + '</b><span>compliance fails</span></div></div><div class="mini">' + secBars(st) + '</div>';
+    h += '<div class="row" style="gap:18px;margin-bottom:10px"><div class="score ' + ratingPct(st.overall).cls + '"><b style="color:var(--bc)">' + Math.round(st.overall || 0) + '%</b><span>average</span></div><div class="score"><b style="color:' + (st.fails ? 'var(--dnm)' : 'inherit') + '">' + (st.live ? st.fails : '–') + '</b><span>compliance fails' + (st.live ? '' : ' (not counted before ' + LIVE_LABEL + ')') + '</span></div></div><div class="mini">' + secBars(st) + '</div>';
     h += noQNote(picked);
     if (weak.length) h += '<div class="kv" style="margin-top:12px"><b>Lowest questions</b>' + weak.map(k => esc(k.toUpperCase() + ' ' + QTEXT[k] + ' (' + st.q[k].toFixed(1) + ')')).join('<br>') + '</div>';
   } else h += '<p style="color:var(--muted);margin:0">Tick calls on the left to see the picture.</p>';
@@ -1847,7 +1861,7 @@ function vPlan(s) {
   h += '<div class="section-t"><h2>Insights by QA group' + ii('groups') + '</h2><span style="flex:1"></span>' + (betterTargets(s).some(t => !t.x.better) ? '<button class="btn blue sm" data-act="better">Suggest what to say</button>' : '') + '</div><div class="grid g2">' + GROUPS.map(g => {
     const x = (pl.groups || {})[g.key] || {};
     if (g.key === 'compliance' && !st.fails && !x.develop && !x.working) return '';
-    const p = st.sec[g.key], r = g.key === 'compliance' ? (st.fails ? { label: st.fails + ' fail' + (st.fails > 1 ? 's' : ''), cls: 'r-dnm' } : { label: 'No fails', cls: 'r-exc' }) : ratingPct(p);
+    const p = st.sec[g.key], r = g.key === 'compliance' ? (st.fails ? { label: st.fails + ' fail' + (st.fails > 1 ? 's' : ''), cls: 'r-dnm' } : st.live ? { label: 'No fails', cls: 'r-exc' } : { label: 'Not counted', cls: '' }) : ratingPct(p);
     return '<div class="card grp ' + r.cls + '"><div class="stage-h"><h3>' + g.label + '</h3><span class="pill" style="margin-left:auto">' + (isNum(p) && g.key !== 'compliance' ? (p / 20).toFixed(1) + '/5 ' : '') + r.label + '</span></div><label class="f">What is working</label><textarea class="in" rows="3" data-bind="plan.groups.' + g.key + '.working">' + esc(x.working) + '</textarea><label class="f">To develop</label><textarea class="in" rows="3" data-bind="plan.groups.' + g.key + '.develop">' + esc(x.develop) + '</textarea>' + quoteBlock(s, x, 'plan.groups.' + g.key) + '</div>';
   }).join('') + '</div>';
   h += '<div class="actions"><button class="btn" data-act="go" data-href="#/session/' + s.id + '/pre">Next: pre-session email</button><button class="ghost" data-act="go" data-href="#/session/' + s.id + '/prep">Change preparation</button><span class="save">Built ' + (s.planAt ? new Date(s.planAt).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '') + '</span></div>';

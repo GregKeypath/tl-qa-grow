@@ -131,6 +131,7 @@ main{padding:24px 28px 60px;min-width:0;max-width:1320px}
 .evrow b{text-align:right;font-weight:600}.evh2{font-size:11.5px;color:var(--muted);font-weight:600}.evh2 span:nth-child(2),.evh2 span:nth-child(3){text-align:right}
 .hap{grid-column:1/-1;background:#faf9f7;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px}
 .look-g.one{grid-template-columns:minmax(0,1fr)}
+.hapa{margin:8px 0 6px;font-size:14px;font-weight:600;line-height:1.45}.hap2{display:grid;grid-template-columns:1fr 1fr;gap:18px}.hap2 ul{margin:4px 0 0;padding-left:18px;line-height:1.45}.hap2 li{margin:3px 0}@media(max-width:820px){.hap2{grid-template-columns:1fr}}
 .hap .sub{margin:4px 0}.hapn{font-size:12px!important}
 .hapv{border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700}
 .hapv.flat{background:#eceaf3;color:var(--muted)}.hapv.done{background:var(--exc-bg);color:var(--exc)}.hapv.partly{background:var(--meets-bg);color:var(--meets)}.hapv.not{background:var(--dnm-bg);color:var(--dnm)}
@@ -783,24 +784,9 @@ function prevText(s) {
   const h = (p.outcome && p.outcome.hibob) || {};
   return 'Previous session ' + smLabel(p) + '. Goal: ' + (h.title || 'n/a') + '. Key results: ' + (h.keyResults || []).map(krNorm).map(k => k.goal).join(' | ') + '. Adviser commitments: ' + ((p.notes && p.notes.commitments) || 'n/a') + '.' + (lookText(s) ? '\n' + lookText(s) : '');
 }
-const LB = [['done', 'Done'], ['partly', 'Partly'], ['not', 'Not yet']];
-const LB_TXT = { done: 'done', partly: 'partly done', not: 'not yet' };
-function lastItems(p) {
-  if (!p) return [];
-  const h = (p.outcome && p.outcome.hibob) || {}, n = p.notes || {};
-  let it = (h.keyResults || []).map(krNorm).map(k => k.goal).filter(Boolean);
-  if (!it.length) it = String(n.actions || n.commitments || '').split('\n').map(x => x.replace(/^\s*[•\-*]\s*/, '').trim()).filter(Boolean);
-  return it.slice(0, 5);
-}
-function lastQs(s, p) {
-  const lb = s.lookback || {};
-  if (typeof lb.qs === 'string') return lb.qs.split(',').filter(k => QK.includes(k));
-  if (p.plan && Array.isArray(p.plan.qkeys) && p.plan.qkeys.length) return p.plan.qkeys.filter(k => QK.includes(k));
-  return weakest(stats((p.callIds || []).map(callById).filter(Boolean)), 2);
-}
-function lookEvidence(s, p) {
-  const bc = (p.callIds || []).map(callById).filter(Boolean), nc = (s.callIds || []).map(callById).filter(Boolean);
-  return { bc, nc, b: stats(bc), n: stats(nc), qs: lastQs(s, p) };
+function lastGoal(p) {
+  const h = (p && p.outcome && p.outcome.hibob) || {}, n = (p && p.notes) || {};
+  return toText(h.title).trim() || String(n.commitments || n.actions || '').split('\n').map(x => x.replace(/^\s*[•\-*]\s*/, '').trim()).filter(Boolean)[0] || '';
 }
 const CHECKS = { disc: ['Recording disclosure', 'Recording disclosure'], id: ['Full ID check', 'Identity verification'], acc: ['ID before account details', 'Account details after ID'] };
 const CK = Object.keys(CHECKS);
@@ -814,17 +800,17 @@ function guessChecks(text) {
   const m = { q1: /introduc|call opening|open(ing)? the call|call purpose|your purpose|clear purpose|rapport|greet/i, q2: /active(ly)? listen|listen to the student|acknowledg|empath|two-way/i, q3: /open(-ended)? (discovery )?question|discovery|explor|prob(e|ing)/i, q4: /summar|recap student|confirm(ing)? (their |your )?understanding|rephrase|play back/i, q5: /right advice|accurate advice|policy|handbook/i, q6: /\boptions?\b|alternativ|program structure|pathway/i, q7: /next step|call close|clos(e|ing) the call|commitment|timeframe/i, q8: /reassur|student (feels? )?supported|resources/i };
   return QK.filter(k => m[k].test(t)).slice(0, 3);
 }
-function autoChecks(p, i) {
+function autoChecks(p) {
   const h = (p.outcome && p.outcome.hibob) || {}, who = new RegExp('\\b' + (tl() || 'Greg').replace(/[^a-z]/gi, '') + '\\b', 'i');
-  const t = String(lastItems(p)[i] || '').split(/(?<=[.!?]['"]?)\s+/).filter(x => !who.test(x) && !/^measured by/i.test(x)).join(' ');
-  if (!t.trim()) return [];
-  const g = guessChecks(t);
-  if (g.length || /\b(notes?|post-it|template|send|track)\b/i.test(t)) return g;
-  return guessChecks(h.title);
+  const a = guessChecks(lastGoal(p));
+  if (a.length) return a;
+  const d = guessChecks(h.description);
+  if (d.length) return d;
+  return guessChecks((h.keyResults || []).map(krNorm).map(k => k.goal).join(' ').split(/(?<=[.!?]['"]?)\s+/).filter(x => !who.test(x)).join(' '));
 }
-function checksFor(s, p, i) {
-  const v = (s.lookback || {})['k' + i] || {};
-  return typeof v.m === 'string' ? v.m.split(',').filter(k => CHECKS[k] || QK.includes(k)) : autoChecks(p, i);
+function checksFor(s, p) {
+  const v = (s.lookback || {}).gm;
+  return typeof v === 'string' ? v.split(',').filter(k => CHECKS[k] || QK.includes(k)) : autoChecks(p);
 }
 function checkLabel(m) { return CHECKS[m] ? CHECKS[m][0] : m.toUpperCase() + ' ' + QTEXT[m]; }
 function didIt(c, m) {
@@ -845,8 +831,8 @@ function rateOf(calls, f, min) {
   const r = calls.map(f), y = r.filter(x => x === true).length, n = r.filter(x => x === false).length;
   return { y, n: y + n, pct: y + n >= (min || 1) ? Math.round(100 * y / (y + n)) : null };
 }
-function happening(s, p, i) {
-  const ms = checksFor(s, p, i), all = callsFor(s.adviser).filter(c => /^\d{4}-\d{2}-\d{2}/.test(c.interactionDate || '') && !(c.manual && !c.callDate));
+function happening(s, p) {
+  const ms = checksFor(s, p), all = callsFor(s.adviser).filter(c => /^\d{4}-\d{2}-\d{2}/.test(c.interactionDate || '') && !(c.manual && !c.callDate));
   const d0 = String(p.date).slice(0, 10), end = s.complete ? String(s.date).slice(0, 10) : today(), day = c => String(c.interactionDate).slice(0, 10);
   const from = addDays(d0, -30), b = all.filter(c => day(c) < d0 && day(c) >= from), n = all.filter(c => day(c) > d0 && day(c) <= end);
   const o = { ms, d0, b, n, rows: ms.map(m => ({ m, b: rateOf(b, c => didIt(c, m), 3), n: rateOf(n, c => didIt(c, m)) })) };
@@ -854,7 +840,7 @@ function happening(s, p, i) {
   o.verdict = '';
   if (ms.length && o.tn.n >= 3) {
     const up = o.rows.some(r => r.b.pct !== null && r.n.pct !== null && r.n.pct - r.b.pct >= 20);
-    o.verdict = o.tb.pct >= 80 && o.tn.pct >= 80 ? 'flat' : o.tn.pct >= 80 ? 'done' : o.tn.pct >= 25 || up ? 'partly' : 'not';
+    o.verdict = o.tn.pct >= 80 ? 'done' : o.tn.pct >= 25 || up ? 'partly' : 'not';
   }
   const wk = {};
   n.forEach(c => { const d = day(c), x = new Date(d + 'T00:00:00'), k = addDays(d, -((x.getDay() + 6) % 7)); (wk[k] = wk[k] || []).push(c); });
@@ -864,81 +850,109 @@ function happening(s, p, i) {
   if (o.comp) { const l = n.filter(c => isLive(c) && !c.manual), f = l.filter(c => c.result === 'Auto-Fail'); o.c = { n: l.length, f: f.length, up: f.filter(c => c.review === 'Upheld').length, wait: f.filter(c => c.review === 'Requires review').length, over: l.filter(c => c.review === 'Overturned' && c.result !== 'Auto-Fail').length }; o.c.sub = f.filter(c => c.review === 'Submitted').length; }
   return o;
 }
-const HAP = { flat: 'Already high before', done: 'Happening', partly: 'Partly happening', not: 'Not happening yet' };
-function happenText(s, p, i) {
-  const o = happening(s, p, i);
-  if (!o.verdict) return '';
-  return 'QA on all ' + o.tn.n + ' calls since the last session says ' + (o.verdict === 'flat' ? 'this was already strong before the session, so scores cannot show whether the goal made a difference' : HAP[o.verdict].toLowerCase()) + ': ' + o.rows.map(r => checkLabel(r.m) + (CHECKS[r.m] ? ' completed' : ' scored 4 or 5') + ' on ' + r.n.pct + '% of calls' + (r.b.pct === null ? '' : ', was ' + r.b.pct + '% before')).join('; ');
+const HAP = { done: 'Yes, it\'s happening', partly: 'Partly happening', not: 'Not happening yet' };
+function happenLine(s, o) {
+  const nm = first(s.adviser), what = o.ms.map(m => CHECKS[m] ? CHECKS[m][0].toLowerCase().replace(/\bid\b/g, 'ID') : QTEXT[m].replace(/^(Advisor|Adviser) /, '').replace(/^./, ch => ch.toLowerCase())).join(', ');
+  return nm + ' did this on ' + o.tn.y + ' of ' + o.tn.n + ' calls (' + o.tn.pct + '%)' + (o.tb.pct === null ? '' : o.tn.pct > o.tb.pct ? ', up from ' + o.tb.pct + '% before the session' : o.tn.pct < o.tb.pct ? ', down from ' + o.tb.pct + '% before the session' : ', the same as before the session') + '. Checked: ' + what + '.';
+}
+const aiBusy = {}, aiErr = {};
+const aiKey = (s, p, o) => [p.id, o.ms.join('+'), o.tn.y, o.tn.n].join('|');
+function happenAiHtml(s, p, o) {
+  const a = (s.lookback || {}).ai, ok = a && a.key === aiKey(s, p, o), li = l => '<ul>' + l.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>';
+  if (ok) return '<p class="hapa">' + esc(a.answer) + '</p><div class="hap2">' + (a.doing.length ? '<div><b>What the calls show ' + esc(first(s.adviser)) + ' doing</b>' + li(a.doing) + '</div>' : '') + (a.gaps.length ? '<div><b>Where it\'s still being missed</b>' + li(a.gaps) + '</div>' : '') + '</div><p class="sub hapn">Written by AI from the QA evaluator\'s notes on the ' + a.read + ' most recent calls since the session. The notes come from the call transcripts.</p>';
+  if (aiBusy[s.id]) return '<p class="sub">Reading the notes from ' + esc(first(s.adviser)) + '\'s calls…</p>';
+  if (aiErr[s.id]) return '<p class="sub">Could not write the summary: ' + esc(aiErr[s.id]) + ' <button class="link" data-act="hap-ai">Try again</button></p>';
+  return '';
+}
+function happenPrompt(s, p, o) {
+  const h = (p.outcome && p.outcome.hibob) || {}, n = p.notes || {}, use = o.n.filter(c => didAll(c, o.ms) !== null).slice(0, 60);
+  const lines = use.map(c => fmtDate(String(c.interactionDate).slice(0, 10)) + ' | ' + (didAll(c, o.ms) ? 'DID IT' : 'MISSED') + ' | ' + o.ms.map(m => {
+    if (CHECKS[m]) { const x = (c.compliance.checklist || []).find(y => y.requirement === CHECKS[m][1]); return CHECKS[m][0] + ': ' + (x ? x.status + ', ' + clip(x.evidence, 160) : 'n/a'); }
+    const q = (c.questions || {})[m]; return q ? m.toUpperCase() + ' ' + (isNum(q.score) ? q.score + '/5' : 'n/a') + ': ' + clip(q.rationale, 280) : '';
+  }).filter(Boolean).join(' || '));
+  return { read: use.length, text: [
+    'A Team Leader at Keypath Education agreed one goal with Student Success Adviser ' + first(s.adviser) + ' at their last coaching session. Tell the team leader whether it has been happening on calls since then, using only the call notes below. The notes were written by a QA evaluator that read each call transcript.',
+    '',
+    'THE GOAL: ' + lastGoal(p),
+    'WHAT IT MEANS: ' + (toText(h.description) || 'n/a'),
+    'WHAT ' + first(s.adviser).toUpperCase() + ' COMMITTED TO: ' + (n.commitments || n.actions || 'n/a'),
+    '',
+    'RESULT, ALREADY WORKED OUT AND NOT TO BE CHANGED: ' + HAP[o.verdict] + '. ' + happenLine(s, o),
+    '',
+    'CALL NOTES, MOST RECENT FIRST',
+    lines.join('\n'),
+    '',
+    'TASK',
+    'answer: 2 short sentences in plain English saying whether the goal is happening, agreeing with the result above, and what stands out most.',
+    'doing: 1 to 3 short points on what the adviser is actually doing on calls towards this goal. Name a call date where it helps.',
+    'gaps: 1 to 3 short points on what is missed when it does not happen, with the pattern if there is one. Name a call date where it helps. Empty if there is no real gap.',
+    'Stay on this one goal. Never name a student or quote line numbers. If the notes cannot show part of the goal, such as exact words the adviser was going to use, say so in the answer. Do not guess at reasons. Write dates like 3rd December.',
+    RULES.join('\n'),
+    '',
+    'Return JSON only: {"answer":"","doing":[""],"gaps":[""]}'
+  ].join('\n') };
+}
+async function happenAi(s, p, o) {
+  if (aiBusy[s.id]) return;
+  aiBusy[s.id] = true; delete aiErr[s.id];
+  const key = aiKey(s, p, o);
+  try {
+    const q = happenPrompt(s, p, o), r = await ai(q.text), arr = v => (Array.isArray(v) ? v : []).map(toText).filter(Boolean).slice(0, 3);
+    if (!toText(r.answer)) throw new Error('No answer came back.');
+    setPath(s, 'lookback.ai', { key, answer: toText(r.answer), doing: arr(r.doing), gaps: arr(r.gaps), read: q.read, at: Date.now() });
+    saveSoon(s, 'lookback.ai');
+  } catch (e) { aiErr[s.id] = e.message || String(e); }
+  delete aiBusy[s.id];
+  const el = document.getElementById('hapAi');
+  if (el && el.dataset.s === s.id) el.innerHTML = happenAiHtml(s, p, happening(s, p));
 }
 const hapOpen = {};
-function happenCard(s, p, i) {
-  const o = happening(s, p, i), nm = esc(first(s.adviser)), v = (s.lookback || {})['k' + i] || {}, key = s.id + i;
-  const chip = m => '<button class="lbq' + (o.ms.includes(m) ? ' on' : '') + '" data-act="lbm" data-i="' + i + '" data-m="' + m + '" title="' + esc(checkLabel(m)) + '">' + esc(CHECKS[m] ? CHECKS[m][0] : m.toUpperCase()) + '</button>';
+function happenCard(s, p) {
+  const o = happening(s, p), nm = esc(first(s.adviser)), key = s.id;
+  const chip = m => '<button class="lbq' + (o.ms.includes(m) ? ' on' : '') + '" data-act="lbm" data-m="' + m + '" title="' + esc(checkLabel(m)) + '">' + esc(CHECKS[m] ? CHECKS[m][0] : m.toUpperCase()) + '</button>';
   const chips = '<div class="hapc"><span>Checked against:</span>' + CK.map(chip).join('') + QK.map(chip).join('') + '</div>';
-  let x = '<div class="hap"><div class="row" style="gap:8px"><b>Is it happening?</b>';
+  let x = '<div class="hap"><div class="row" style="gap:8px"><b>Has it been happening since ' + esc(fmtDate(o.d0, false)) + '?</b>';
   if (!QA) return x + '</div><p class="sub">Waiting for the QA data.</p></div>';
-  if (!o.ms.length) return x + '</div><p class="sub">QA calls can\'t show this one, so ask ' + nm + ' how it has gone. If it does show up on calls, pick what to check it against.</p>' + chips + '</div>';
-  if (!o.verdict) return x + '</div><p class="sub">' + (o.n.length ? 'Not enough scored calls since ' + esc(fmtDate(o.d0)) + ' to tell yet.' : 'No QA calls since ' + esc(fmtDate(o.d0)) + ' yet.') + '</p>' + chips + '</div>';
-  for (let j = 0; j < i; j++) if (checksFor(s, p, j).join() === o.ms.join() && !hapOpen[key]) return x + (HAP[o.verdict] ? '<span class="hapv ' + o.verdict + '">' + HAP[o.verdict] + '</span>' : '') + (v.status === o.verdict || o.verdict === 'flat' ? '' : '<button class="link" data-act="lb" data-i="' + i + '" data-v="' + o.verdict + '">Mark as ' + LB.find(l => l[0] === o.verdict)[1] + '</button>') + '</div><p class="sub">Checked against the same thing as key result ' + (j + 1) + ', so the figures are the same.</p><button class="link" data-act="hap-more" data-k="' + key + '">Show or change the check</button></div>';
+  if (!o.ms.length) return x + '</div><p class="sub">The tool can\'t tell which part of QA matches this goal. Pick what to check it against.</p>' + chips + '</div>';
+  if (!o.verdict) return x + '</div><p class="sub">' + (o.n.length ? 'Not enough QA calls since the session to tell yet.' : 'No QA calls since the session yet.') + '</p>' + chips + '</div>';
+  x += '<span class="hapv ' + o.verdict + '">' + HAP[o.verdict] + '</span></div><p style="margin:6px 0 0">' + esc(happenLine(s, o)) + '</p>';
+  const a = (s.lookback || {}).ai;
+  if (!s.complete && !(a && a.key === aiKey(s, p, o)) && !aiErr[s.id] && getKey()) setTimeout(() => happenAi(s, p, o), 0);
+  x += '<div id="hapAi" data-s="' + esc(s.id) + '">' + (happenAiHtml(s, p, o) || (!s.complete && getKey() ? '<p class="sub">Reading the notes from ' + nm + '\'s calls…</p>' : '')) + '</div>';
   const pc = r => r.pct === null ? '–' : r.pct + '%';
   const dl = (b, n) => { if (b.pct === null || n.pct === null) return ''; const d = n.pct - b.pct; return '<span class="dl ' + (d > 0 ? 'up' : d < 0 ? 'dn' : 'eq') + '">' + (d > 0 ? '▲' + d + '%' : d < 0 ? '▼' + (-d) + '%' : '=') + '</span>'; };
   const row = (l, b, n) => '<div class="evrow"><span>' + l + '</span><b class="mono">' + pc(b) + '</b><b class="mono">' + pc(n) + '</b><span>' + dl(b, n) + '</span></div>';
-  x += '<span class="hapv ' + o.verdict + '">' + HAP[o.verdict] + '</span>' + (v.status === o.verdict || o.verdict === 'flat' ? '' : '<button class="link" data-act="lb" data-i="' + i + '" data-v="' + o.verdict + '">Mark as ' + LB.find(l => l[0] === o.verdict)[1] + '</button>') + '</div>';
+  const why = (c, ok) => { const q = o.ms.filter(m => !CHECKS[m] && didIt(c, m) === ok).map(m => (c.questions[m].rationale || '')).filter(Boolean)[0]; if (q) return clip(q.replace(/\s*\(lines? [\d, and-]+\)/gi, ""), 220); if (ok) return 'All completed.'; return 'Missed: ' + o.ms.filter(m => didIt(c, m) === false).map(checkLabel).join(', ') + '.'; };
+  const ex = (c, ok) => '<div class="hapx ' + (ok ? 'y' : 'n') + '"><b>' + (ok ? 'Did it' : 'Missed it') + ', ' + esc(cdl(c)) + '</b>' + (c.duration ? ' (' + esc(c.duration) + ')' : '') + (/^https:/.test(c.transcriptUrl || '') ? ' <a href="' + esc(c.transcriptUrl) + '" target="_blank" rel="noopener">Listen</a>' : '') + '<br>' + esc(why(c, ok)) + '</div>';
+  x += '<button class="link" data-act="hap-more" data-k="' + key + '">' + (hapOpen[key] ? 'Hide the detail' : 'Show example calls and the numbers') + '</button>';
+  if (!hapOpen[key]) return x + '</div>';
+  x += o.yes.map(c => ex(c, true)).join('') + o.no.map(c => ex(c, false)).join('');
   x += '<div class="evrow evh2"><span>Share of calls</span><span>Before</span><span>Since</span><span></span></div>' + o.rows.map(r => row(esc(checkLabel(r.m)) + (CHECKS[r.m] ? '' : ' <span style="color:var(--muted)">(scored 4 or 5)</span>'), r.b, r.n)).join('');
   if (o.ms.length > 1) x += row('<b style="text-align:left">All of these on one call</b>', o.tb, o.tn);
-  if (o.weeks.length > 1) x += '<div class="hapw">' + o.weeks.map(w => '<div title="' + w.y + ' of ' + w.n + ' calls' + '"><em>' + (w.n ? w.pct + '%' : '–') + '</em><i style="height:' + Math.max(2, Math.round((w.pct || 0) * .34)) + 'px' + '"></i><span>' + esc(fmtDate(w.k, false)) + '</span></div>').join('') + '</div><p class="sub hapn">Each bar is the week starting that date.</p>';
+  if (o.weeks.length > 1) x += '<div class="hapw">' + o.weeks.map(w => '<div title="' + w.y + ' of ' + w.n + ' calls"><em>' + w.pct + '%</em><i style="height:' + Math.max(2, Math.round(w.pct * .34)) + 'px"></i><span>' + esc(fmtDate(w.k, false)) + '</span></div>').join('') + '</div><p class="sub hapn">Each bar is the week starting that date.</p>';
   const notes = [];
-  if (o.ms.some(m => !CHECKS[m])) notes.push('Scores compare the ' + o.b.length + ' call' + (o.b.length === 1 ? '' : 's') + ' in the 30 days before the session with the ' + o.n.length + ' since.');
+  if (o.ms.some(m => !CHECKS[m])) notes.push('Compares the ' + o.b.length + ' call' + (o.b.length === 1 ? '' : 's') + ' in the 30 days before the session with the ' + o.n.length + ' since.' + (o.tb.pct >= 80 ? ' This was already high before the session.' : ''));
   if (o.comp) {
     const parts = [];
     if (o.c.up) parts.push(o.c.up + ' upheld'); if (o.c.sub) parts.push(o.c.sub + ' submitted'); if (o.c.wait) parts.push(o.c.wait + ' awaiting review');
     notes.push('<b>' + o.c.f + ' of ' + o.c.n + ' calls non-compliant</b>' + (parts.length ? ' (' + parts.join(', ') + ')' : '') + '. ' + (o.c.over ? o.c.over + ' overturned and counted as compliant. ' : '') + 'Same count as the QA dashboard, from when compliance reviews went live on ' + LIVE_LABEL + '. Earlier compliance results are not counted' + (o.b.length && o.b.every(c => !isLive(c)) ? ', so there is no before figure.' : '.'));
   }
-  if (o.verdict === 'flat') notes.unshift('The scores were already high before the session, so they can\'t show whether this goal has made a difference. Ask ' + nm + ' and listen to a call.');
-  x += '<p class="sub hapn">' + notes.join(' ') + '</p>';
-  const why = (c, ok) => { const q = o.ms.filter(m => !CHECKS[m] && didIt(c, m) === ok).map(m => (c.questions[m].rationale || '')).filter(Boolean)[0]; if (q) return clip(q, 220); if (ok) return 'All completed.'; return 'Missed: ' + o.ms.filter(m => didIt(c, m) === false).map(checkLabel).join(', ') + '.'; };
-  const ex = (c, ok) => '<div class="hapx ' + (ok ? 'y' : 'n') + '"><b>' + (ok ? 'Did it' : 'Missed it') + ', ' + esc(cdl(c)) + '</b>' + (c.duration ? ' (' + esc(c.duration) + ')' : '') + (/^https:/.test(c.transcriptUrl || '') ? ' <a href="' + esc(c.transcriptUrl) + '" target="_blank" rel="noopener">Listen</a>' : '') + '<br>' + esc(why(c, ok)) + '</div>';
-  x += '<button class="link" data-act="hap-more" data-k="' + key + '">' + (hapOpen[key] ? 'Hide examples' : 'Show example calls and what is checked') + '</button>';
-  if (hapOpen[key]) x += o.yes.map(c => ex(c, true)).join('') + o.no.map(c => ex(c, false)).join('') + chips;
-  return x + '</div>';
+  return x + '<p class="sub hapn">' + notes.join(' ') + '</p>' + chips + '</div>';
 }
 function lookText(s) {
   const p = prevSession(s);
   if (!p) return '';
-  const lb = s.lookback || {}, its = lastItems(p), L = [];
-  its.forEach((t, i) => { const v = lb['k' + i] || {}; L.push('- ' + t.replace(/[.\s]+$/, '') + ': ' + (LB_TXT[v.status] || 'not checked yet') + (v.note ? ' (' + v.note + ')' : '') + (happenText(s, p, i) ? '. ' + happenText(s, p, i) + '.' : '')); });
-  const ev = lookEvidence(s, p), f = v => isNum(v) ? v.toFixed(1) : 'n/a';
-  let q = '';
-  if (ev.bc.length && ev.nc.length && ev.qs.length) q = 'QA on the questions linked to the last goal, last session calls compared with this session calls: ' + ev.qs.map(k => k.toUpperCase() + ' ' + QTEXT[k] + ' ' + f(ev.b.q[k]) + ' then ' + f(ev.n.q[k])).join('; ') + '. Average call quality before compliance ' + (isNum(ev.b.raw) ? Math.round(ev.b.raw) + '%' : 'n/a') + ' then ' + (isNum(ev.n.raw) ? Math.round(ev.n.raw) + '%' : 'n/a') + '.';
-  return 'CHECK-IN ON THE LAST SESSION (what the adviser committed to and how it has gone. The team leader\'s own mark and note come first; the QA figures are background and must never be quoted to the adviser):\n' + (L.join('\n') || 'No key results or actions recorded.') + (q ? '\n' + q : '');
+  const o = happening(s, p), a = (s.lookback || {}).ai, note = (s.lookback || {}).note, ok = a && o.verdict && a.key === aiKey(s, p, o);
+  return 'CHECK-IN ON THE LAST SESSION (the one goal agreed and whether it has been happening on calls since. Never quote the figures to the adviser):\nGoal: ' + (lastGoal(p) || 'not recorded') + '\n' + (o.verdict ? 'Is it happening: ' + HAP[o.verdict] + '. ' + happenLine(s, o) : 'Is it happening: not enough QA calls to tell.') + (ok ? '\n' + a.answer + (a.doing.length ? '\nDoing: ' + a.doing.join(' ') : '') + (a.gaps.length ? '\nStill missed: ' + a.gaps.join(' ') : '') : '') + (note ? '\nTeam leader note: ' + note : '');
 }
 function lookbackCard(s) {
   const p = prevSession(s);
   if (!p) return '';
-  const h = (p.outcome && p.outcome.hibob) || {}, n = p.notes || {}, lb = s.lookback || {}, its = lastItems(p), nm = esc(first(s.adviser));
+  const g = lastGoal(p), nm = esc(first(s.adviser));
   let x = '<div class="card look" style="margin-bottom:14px"><div class="row"><h2 style="margin:0">Last time: ' + esc(smLabel(p)) + ' session' + ii('lookback') + '</h2><span style="flex:1"></span><a href="#/session/' + p.id + '/outcome" style="font-size:13px">Open last session</a></div>';
-  if (h.title) x += '<p style="margin:8px 0 2px;font-weight:600;font-size:15px">' + esc(h.title) + '</p>';
-  if (n.takeaway) x += '<p class="sub" style="margin:0 0 4px">Key take-away: ' + esc(n.takeaway) + '</p>';
-  const old = !(p.callIds || []).some(callById);
-  x += '<div class="look-g' + (old ? ' one' : '') + '"><div><div class="krl">How has ' + nm + ' gone with each one?</div>';
-  x += its.length ? its.map((t, i) => { const v = lb['k' + i] || {}; return '<div class="lbrow"><div class="lbt">' + esc(t) + '</div><div class="lbb">' + LB.map(([k, l]) => '<button class="lbs ' + k + (v.status === k ? ' on' : '') + '" data-act="lb" data-i="' + i + '" data-v="' + k + '">' + l + '</button>').join('') + '</div><input class="in" data-bind="lookback.k' + i + '.note" value="' + esc(v.note || '') + '" placeholder="What you have seen, or what ' + nm + ' said">' + happenCard(s, p, i) + '</div>'; }).join('') : '<p class="sub">No key results or actions were recorded last time.</p>';
-  x += '</div><div><div class="krl">What QA shows</div>';
-  const ev = lookEvidence(s, p), bm = monthLabel(smKey(p)), nmn = monthLabel(smKey(s));
-  if (!ev.bc.length) x += '<p class="sub">' + ((p.callIds || []).length ? 'Last session\'s calls came from the old QA dashboard, so they can\'t be compared call by call. Use the checks beside each key result.' : 'Last session had no QA calls ticked, so there is nothing to compare.') + '</p>';
-  else if (!ev.nc.length) x += '<p class="sub">Tick this month\'s calls to compare them with last time.</p>';
-  else {
-    const f = v => isNum(v) ? v.toFixed(1) : '–', pc = v => isNum(v) ? Math.round(v) + '%' : '–';
-    const dlt = (b, c, dp, suf) => { if (!isNum(b) || !isNum(c)) return ''; const r = +(c - b).toFixed(dp); return '<span class="dl ' + (r > 0 ? 'up' : r < 0 ? 'dn' : 'eq') + '">' + (r > 0 ? '▲' + r.toFixed(dp) : r < 0 ? '▼' + Math.abs(r).toFixed(dp) : '=') + (r && suf ? suf : '') + '</span>'; };
-    const row = (l, b, c, d) => '<div class="evrow"><span>' + l + '</span><b class="mono">' + b + '</b><b class="mono">' + c + '</b><span>' + d + '</span></div>';
-    x += '<div class="evrow evh2"><span></span><span>' + esc(bm) + '</span><span>' + esc(nmn) + '</span><span></span></div>';
-    x += ev.qs.map(k => row(esc(k.toUpperCase() + ' ' + QTEXT[k]), f(ev.b.q[k]), f(ev.n.q[k]), dlt(ev.b.q[k] * 20, ev.n.q[k] * 20, 0, '%'))).join('');
-    const same = !ev.b.live === !ev.n.live, bo = same ? ev.b.overall : ev.b.raw, no = same ? ev.n.overall : ev.n.raw;
-    x += row(same ? 'Average score' : 'Average score, before compliance', pc(bo), pc(no), dlt(bo, no, 0, '%'));
-    if (ev.b.live && ev.n.live) x += row('Compliance fails', ev.b.fails, ev.n.fails, ev.n.fails < ev.b.fails ? '<span class="dl up">▼' + (ev.b.fails - ev.n.fails) + '</span>' : ev.n.fails > ev.b.fails ? '<span class="dl dn">▲' + (ev.n.fails - ev.b.fails) + '</span>' : '<span class="dl eq">=</span>');
-    x += '<p class="sub" style="margin:6px 0 0;font-size:12.5px">' + ev.bc.length + ' call' + (ev.bc.length === 1 ? '' : 's') + ' from last session against the ' + ev.nc.length + ' ticked now. Questions linked to the goal:</p><div class="row" style="gap:4px;margin-top:4px">' + QK.map(k => '<button class="lbq' + (ev.qs.includes(k) ? ' on' : '') + '" data-act="lbq" data-q="' + k + '" title="' + esc(QTEXT[k]) + '">' + k.toUpperCase() + '</button>').join('') + '</div>';
-  }
-  x += '</div></div><p class="tip" style="margin:10px 0 0">Open the session by asking ' + nm + ' how it has gone. What you mark here is used in the coaching questions, the goal and the recap email.</p></div>';
-  return x;
+  if (!g) return x + '<p class="sub">No goal was recorded last time.</p></div>';
+  x += '<div class="krl" style="margin-top:10px">The goal you agreed</div><p style="margin:2px 0 10px;font-weight:600;font-size:16px">' + esc(g) + '</p>' + happenCard(s, p);
+  return x + '<input class="in" style="margin-top:10px" data-bind="lookback.note" value="' + esc((s.lookback || {}).note || '') + '" placeholder="Optional: anything ' + nm + ' says about how it has gone"></div>';
 }
 const RULES = [
   'Write in Australian English (organise, behaviour, enrol, enrolment, program).',
@@ -1021,7 +1035,7 @@ function outcomePrompt(s) {
     'Never use these words or phrases: appreciate your openness, fantastic, incredible, invaluable, journey, ensure, foster, leverage, empower, elevate, embrace, delve, robust, seamless, holistic, moving forward, going forward, I wanted to take a moment, I hope this email finds you well, keep up the great work, rest assured, do not hesitate, unfortunately.',
     'Structure, with a blank line between each part, and the headings written on their own line with no colon:',
     '1. "Hi ' + first(s.adviser) + '," then a short thank you for the chat, then a paragraph of 3 to 4 sentences celebrating 2 or 3 of their real strengths from the strengths list, QA summary and notes. Name what they did (for example: the way you made the student feel at ease when she was worried about her fees) and the difference it makes for students. Only praise what the evidence shows; do not praise anything that is a development area. Praise is about the calls reviewed for this session, so say "on the calls we looked at" or "this month", never "all your calls", "always" or "every call", because earlier months may differ. Sound genuinely pleased, as if talking to them in person. Never use assessment or faint-praise language such as solid foundation, baseline, adequate, satisfactory, demonstrates, once context is established, across the board, efficiently. Example of the right tone: I really enjoyed listening to your calls this month. Students can hear that you care, and you are great at keeping things calm and clear when they are stressed. Your advice is spot on, so they leave knowing exactly what to do next.',
-    prevSession(s) ? 'Straight after the strengths paragraph in part 1, add one or two sentences on how they have gone with last time\'s goal, using the CHECK-IN ON THE LAST SESSION: celebrate anything done or partly done in plain words, and if something is not yet done, be encouraging and say we\'ll keep working on it together. Never mention scores. Skip this if nothing was checked in.' : '',
+    prevSession(s) ? 'Straight after the strengths paragraph in part 1, add one or two sentences on how they have gone with last time\'s goal, using the CHECK-IN ON THE LAST SESSION: celebrate it if it is happening or partly happening, in plain words, and if it is not happening yet, be encouraging and say we\'ll keep working on it together. Never mention scores. Skip this if nothing was checked in.' : '',
     '2. "Here\'s a quick recap so you\'ve got it in writing."',
     '3. "What we talked about" then the summary lines starting with "• ", lightly shortened if needed.',
     '4. "Your key take-away" then the agreed take-away as one plain sentence.',
@@ -1272,7 +1286,7 @@ function vPre(s) {
 }
 const INFO = {
   profile: ['Coaching profile', 'A one-off quiz on how this adviser takes feedback and coaching. The AI uses it to set the tone of everything it writes, and never mentions it to the adviser.', 'Take it once, after you have coached them a couple of times. Retake it if you notice a change, for example they have grown in confidence.'],
-  lookback: ['Last time', 'The goal and key results agreed at the last session, and what QA shows since.', 'Mark each one Done, Partly or Not yet, before or during the session. Open the session by asking how it has gone. Celebrate what is done and get curious about what is not yet. Under each one, Is it happening? checks every QA call since that session, not just the ones you ticked, and suggests a mark. It is a guide: listen to a couple of the example calls and make the final call yourself. What you mark flows into the questions, goal and recap email.'],
+  lookback: ['Last time', 'The one goal you agreed at the last session, and whether it has been happening since.', 'The tool checks every QA call since that session and gives you the answer, so there is nothing to rate. Yes means at least 80% of calls, Partly is 25% to 79%, and Not yet is below 25%. A big improvement also counts as Partly. Listen to one of the example calls, then open the session by asking how it has gone. The answer flows into the coaching questions, goal and recap email.'],
   calls: ['QA calls to cover', 'The evaluated calls this session draws on. New sessions start with 3 calls from the latest month that share the same weak spot.', 'Keep it to 2 to 4 calls with a common theme, so the session has one clear focus. Tick Compliance fails first if there are any.'],
   snapshot: ['Snapshot', 'Averages across the ticked calls only.', 'Use the lowest questions to sense-check the coaching focus. If they do not match what you heard, add that to your observations.'],
   prep: ['Your preparation', 'Your own view, which the AI weighs alongside the QA results.', 'Note anything QA cannot see: wins, context about the adviser, what you want them to leave with. A line or two is enough.'],
@@ -1976,20 +1990,12 @@ document.addEventListener('click', e => {
   if (act === 'hap-more') { hapOpen[t.dataset.k] = !hapOpen[t.dataset.k]; render(); return; }
   if (act === 'lbm' && s) {
     const p = prevSession(s); if (!p) return;
-    const i = +t.dataset.i, ms = checksFor(s, p, i).slice(), m = t.dataset.m, at = ms.indexOf(m);
+    const ms = checksFor(s, p).slice(), m = t.dataset.m, at = ms.indexOf(m);
     if (at >= 0) ms.splice(at, 1); else ms.push(m);
-    setPath(s, 'lookback.k' + i + '.m', CK.concat(QK).filter(k => ms.includes(k)).join(',')); saveSoon(s, 'lookback.k' + i + '.m'); hapOpen[s.id + i] = true; render(); return;
+    delete aiErr[s.id];
+    setPath(s, 'lookback.gm', CK.concat(QK).filter(k => ms.includes(k)).join(',')); saveSoon(s, 'lookback.gm'); hapOpen[s.id] = true; render(); return;
   }
-  if (act === 'lb' && s) {
-    const i = t.dataset.i, v = t.dataset.v, cur = ((s.lookback || {})['k' + i] || {}).status;
-    setPath(s, 'lookback.k' + i + '.status', cur === v ? '' : v); saveSoon(s, 'lookback.k' + i + '.status'); render(); return;
-  }
-  if (act === 'lbq' && s) {
-    const p = prevSession(s); if (!p) return;
-    const qs = lastQs(s, p).slice(), q = t.dataset.q, i = qs.indexOf(q);
-    if (i >= 0) qs.splice(i, 1); else qs.push(q);
-    setPath(s, 'lookback.qs', QK.filter(k => qs.includes(k)).join(',')); saveSoon(s, 'lookback.qs'); render(); return;
-  }
+  if (act === 'hap-ai' && s) { delete aiErr[s.id]; render(); return; }
   if (act === 'quiz-back') { quizAt.step = Math.max(0, quizAt.step - 1); render(); return; }
   if (act === 'quiz-next') { quizAt.step = Math.min(QUIZ.length - 1, quizAt.step + 1); render(); return; }
   if (act === 'quiz-stop') { quizAt = null; render(); return; }

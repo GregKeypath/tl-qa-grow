@@ -116,7 +116,7 @@ main{padding:24px 28px 60px;min-width:0;max-width:1320px}
 .info:hover{background:var(--g);color:#fff}
 .infopop{position:absolute;z-index:60;width:320px;max-width:calc(100vw - 24px);background:#fff;border:1px solid var(--line);border-left:4px solid var(--g);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.14);padding:12px 14px;font-size:13.5px;line-height:1.45}
 .infopop p{margin:4px 0 0}
-.guide{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;font-size:14px;line-height:1.5}.guide p{margin:4px 0}.gsum{font-size:14.5px;margin-bottom:12px!important}.gstyle{background:#faf9f7;border-left:4px solid var(--g);border-radius:8px;padding:10px 14px;margin:0 0 14px}
+.pguide{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;font-size:14px;line-height:1.5}.pguide p{margin:4px 0}.gsum{font-size:14.5px;margin-bottom:12px!important}.gstyle{background:#faf9f7;border-left:4px solid var(--g);border-radius:8px;padding:10px 14px;margin:0 0 14px}
 .gtips{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin:6px 0 12px}.gtips>div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff}.gtips ul{margin:4px 0 0;padding-left:18px}.gtips details{font-size:12.5px;color:var(--muted)}.gtips summary,.gd>summary{cursor:pointer;color:var(--g)}.gsay{font-style:italic;margin-top:4px}.gd{margin-top:10px;font-size:14px}
 .look{border-left:4px solid var(--w)}
 .look-g{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px;margin-top:10px}
@@ -609,7 +609,7 @@ function principlesFor(name) {
   ['task', 'choice', 'ifthen', 'checkin'].forEach(add);
   return o.slice(0, 5);
 }
-const guideKey = name => 'v1|' + QUIZ.map(x => quizOf(name)[x.k] || '').join('|');
+const guideKey = name => 'v2|' + QUIZ.map(x => quizOf(name)[x.k] || '').join('|');
 const guideBusy = {}, guideErr = {};
 function guideReady(name) { return quizDone(name) === QUIZ.length && !(quizAt && quizAt.name === name); }
 function guideOf(name) { const g = profileOf(name).guide; return g && g.key === guideKey(name) ? g : null; }
@@ -630,14 +630,14 @@ function guidePrompt(name) {
     'TASK',
     'summary: 3 to 4 sentences describing how ' + nm + ' tends to respond to coaching, starting with strengths, and what that means for the team leader. Connect the answers rather than listing them.',
     'style: 1 or 2 sentences on why the suggested style suits ' + nm + ' right now and what would show they are ready for more independence.',
-    'tips: one for each approach, with the same key. Each is 1 or 2 sentences telling the team leader exactly what to do with ' + nm + ', tied to the quiz answers.',
+    'tips: one for each approach, with the same key. Each is 2 short sentences: first exactly what to do with ' + nm + ' and why it suits their quiz answers, then a concrete example, such as words to say or a sample plan. For ifthen, give a full example plan about a student call in the form: When (moment on a call), I will (action). For checkin, say how often and what to look at together. Do not just repeat the name of the approach.',
     'open: one natural sentence to open the session with.',
     'stuck: a likely sticking point for ' + nm + ' in the conversation, and one sentence the team leader could say when it happens.',
     'avoid: 2 short things to avoid with ' + nm + ', and why.',
     '',
     'RULES',
     'Write as if ' + nm + ' could read it: respectful, fair and about behaviour in coaching. No personality types, labels, diagnoses, or guesses about health, background or private life. Say "tends to", not "is". It is one team leader\'s view, not a fact.',
-    'Use ' + nm + '\'s name or "they", never he or she. Plain everyday words a new team leader would understand. Spoken lines must sound natural said aloud and be under 30 words.',
+    'Use ' + nm + '\'s name or "they", never he or she. Plain everyday words a new team leader would understand. Spoken lines must sound like a friendly Australian team leader talking, use contractions (let\'s, I\'d, you\'re), be under 30 words and never use a word like data-driven or framework. The opening line should invite ' + nm + ' to speak first.',
     RULES.join('\n'),
     '',
     'Return JSON only: {"summary":"","style":"","tips":{' + ps.map(k => '"' + k + '":""').join(',') + '},"open":"","stuck":{"when":"","say":""},"avoid":["",""]}'
@@ -674,7 +674,7 @@ function guideHtml(name) {
 function guideBlock(name) {
   if (!guideReady(name)) return '';
   if (!guideOf(name) && !guideErr[name] && getKey()) setTimeout(() => writeGuide(name), 0);
-  return '<div class="guide" data-guide="' + esc(name) + '">' + (guideHtml(name) || (getKey() ? '<p class="sub">Writing the summary and approach for ' + esc(first(name)) + '…</p>' : '')) + '</div>';
+  return '<div class="pguide" data-guide="' + esc(name) + '">' + (guideHtml(name) || (getKey() ? '<p class="sub">Writing the summary and approach for ' + esc(first(name)) + '…</p>' : '')) + '</div>';
 }
 const profTimers = {};
 function saveProfile(name, field, value) {
